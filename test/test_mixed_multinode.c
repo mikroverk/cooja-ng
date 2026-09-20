@@ -51,6 +51,8 @@
 #include "gdb_stub.h"
 #include "pcap_writer.h"
 #include "pcap_service.h"
+#include "json_export_service.h"
+#include "run_dir.h"
 #include "progress_service.h"
 #include <stdio.h>
 #include <string.h>
@@ -194,6 +196,10 @@ static int64_t radio_trace_clock(void *user) {
  * service (src/services/pcap_service.c); the runner feeds it the MAC bytes
  * from the radio-bus frame_observed hook. */
 static pcap_service_t pcap_svc = { 0 };
+/* Evidence of a run (--run-dir): the run directory and its events.ndjson
+ * exporter.  Both inert unless --run-dir was given. */
+static run_dir_t g_run_dir;
+static json_export_service_t json_export_svc;
 
 /* Statistics counters */
 static int stat_rf_frames = 0;       /* total TX frames (all node types) */
@@ -310,6 +316,21 @@ static inline void emit_radio_obs(int mote_index, int64_t time_ns,
                                 .mote_index = mote_index, .radio_idx = 0 };
     sim_runtime_emit(&sim_rt, &ev);
 }
+/* A transmitted frame on record: the MAC frame (FCS included) and its
+ * channel.  The frame is only known once it is complete, so the event is
+ * stamped with the end of the frame — which keeps a node's events in time
+ * order — and carries the accurate start in u.radio.start_ns.  Only the
+ * events.ndjson exporter reads these fields. */
+static inline void emit_tx_obs(int mote_index, int64_t start_ns, int64_t end_ns,
+                               int channel, const uint8_t *mac, int mac_len) {
+    sim_observer_event_t ev = { .kind = SIM_OBS_RADIO_TX_END, .time_ns = end_ns,
+                                .mote_index = mote_index, .radio_idx = 0 };
+    ev.u.radio.start_ns = start_ns;
+    ev.u.radio.data = mac;
+    ev.u.radio.len = mac_len;
+    ev.u.radio.channel = channel;
+    sim_runtime_emit(&sim_rt, &ev);
+}
 static inline void emit_frame_obs(int mote_index, int64_t time_ns,
                                    bool is_tx, const char *summary,
                                    const uint8_t *bytes, int bytes_len) {
@@ -343,6 +364,7 @@ static inline void emit_mote_obs(int mote_index, sim_observer_kind_t kind) {
     node_states[mote_index].radio_state = SIM_RADIO_OFF;
     sim_observer_event_t ev = { .kind = kind, .time_ns = sim_runtime_now_ns(&sim_rt),
                                 .mote_index = mote_index, .radio_idx = -1 };
+    ev.u.mote.node_id = nodes[mote_index].id;   /* events.ndjson keys on it */
     sim_runtime_emit(&sim_rt, &ev);
 }
 /* Emit a radio-state transition (OFF/ON/TX/RX/INTF) onto the observer stream
@@ -543,7 +565,7 @@ static void update_led_state(int idx) {
     for (int l = 0; l < SIM_MAX_LEDS; l++) {
         if (leds[l] != node_states[idx].led[l]) {
             node_states[idx].led[l] = leds[l];
-            if (ui_service_observing(&ui_svc))
+            if (ui_service_observing(&ui_svc) || json_export_is_open(&json_export_svc))
                 emit_led_obs(idx, sim_runtime_now_ns(&sim_rt), l, leds[l] ? true : false);
         }
     }
@@ -1097,7 +1119,7 @@ static void bus_host_frame_observed(void *user,
     }
 
     if (ui_service_observing(&ui_svc) || verbose || pcap_service_is_open(&pcap_svc) ||
-        sim_runtime_frame_events(&sim_rt)) {
+        sim_runtime_frame_events(&sim_rt) || json_export_is_open(&json_export_svc)) {
         /* The capture is never longer than the air bytes it is cut from
          * (a sub-GHz MAC frame of at most RADIO_BUS_SUBGHZ_MAX_LEN plus 3). */
         uint8_t cap[sizeof ((tx_frame_capture_t *)0)->bytes];
@@ -1107,6 +1129,12 @@ static void bus_host_frame_observed(void *user,
         if (cap_len > 0) {
             pcap_service_write(&pcap_svc, accurate_tx_start,
                                cap + 1, cap_len - 1);
+            /* The frame on record for events.ndjson: the MAC frame with its
+             * FCS, as the pcap gets it, with the bus's start and end. */
+            if (json_export_is_open(&json_export_svc))
+                emit_tx_obs(sender_idx, accurate_tx_start, accurate_tx_end,
+                            radio_medium.nodes[sender_idx].radios[sender_radio].channel,
+                            cap + 1, cap_len - 1);
             pkt_info_t pinfo;
             pkt_analyze(cap, cap_len, &pinfo);
             if (verbose)
@@ -1181,6 +1209,8 @@ static void bus_host_on_rx_frame(void *user, const sim_radio_frame_info_t *fi,
             int64_t intf_dur = (int64_t)len * fi->sender_byte_ns;
             emit_radio_obs(i, fi->tx_start_ns, SIM_OBS_RADIO_INTERFERENCE);
             emit_radio_obs(i, fi->tx_start_ns + intf_dur, SIM_OBS_RADIO_RX_END);
+        } else if (json_export_is_open(&json_export_svc)) {
+            emit_radio_obs(i, fi->tx_start_ns, SIM_OBS_RADIO_INTERFERENCE);
         }
         break;
     case SIM_RADIO_RX_DIRECT: {
@@ -1624,6 +1654,13 @@ static int init_node(int idx, const char *firmware_path,
     if (node->type == NODE_NATIVE)
         have_native = true;
     node->id = node_id;
+    if (json_export_is_open(&json_export_svc)) {
+        sim_observer_event_t ev = { .kind = SIM_OBS_MOTE_ADDED,
+                                    .time_ns = sim_runtime_now_ns(&sim_rt),
+                                    .mote_index = idx, .radio_idx = -1 };
+        ev.u.mote.node_id = node_id;
+        sim_runtime_emit(&sim_rt, &ev);
+    }
     node->slot = idx;
     node->env = &mixed_mote_env;
     snprintf(node->firmware_path, sizeof(node->firmware_path), "%s", firmware_path);
@@ -1955,29 +1992,30 @@ static void save_board_type(sim_normalized_config_t *live, sim_node_config_t *n,
     snprintf(n->type_name, sizeof(n->type_name), "%s", live->mote_types[t].name);
 }
 
-static int save_live_config(const char *path, int timeout_ms, int64_t sim_ns,
-                            int for_page) {
-    static sim_normalized_config_t live;
+/* The configuration that is running right now, as a loadable config:
+ * --save-config writes it, --run-dir records it (config.effective.yaml and
+ * the replay's base).  slot_of, if given, receives each saved node's slot. */
+static void build_live_config(sim_normalized_config_t *live, int timeout_ms,
+                              int *slot_of) {
     const sim_normalized_config_t *config = g_live_config;
     int config_loaded = node_cfg_src != NULL;
     int nc = ctl_node_count(NULL);
-    live = *config;
-    live.timeout_ms = timeout_ms;
+    *live = *config;
+    live->timeout_ms = timeout_ms;
     if (radio_medium.type == RADIO_MEDIUM_UDGM &&
         (config->medium_type == 1 || !config->medium_name[0])) {
-        live.medium_type = 1;
-        snprintf(live.medium_name, sizeof(live.medium_name), "udgm");
-        live.tx_range           = radio_medium.udgm.tx_range;
-        live.interference_range = radio_medium.udgm.interference_range;
-        live.success_ratio_tx   = radio_medium.udgm.success_ratio_tx;
-        live.success_ratio_rx   = radio_medium.udgm.success_ratio_rx;
+        live->medium_type = 1;
+        snprintf(live->medium_name, sizeof(live->medium_name), "udgm");
+        live->tx_range           = radio_medium.udgm.tx_range;
+        live->interference_range = radio_medium.udgm.interference_range;
+        live->success_ratio_tx   = radio_medium.udgm.success_ratio_tx;
+        live->success_ratio_rx   = radio_medium.udgm.success_ratio_rx;
     }
-    live.node_count = 0;
-    int slot_of[MAX_SIM_NODES];               /* saved node -> slot, for the check */
-    for (int i = 0; i < nc && live.node_count < MAX_SIM_NODES; i++) {
+    live->node_count = 0;
+    for (int i = 0; i < nc && live->node_count < MAX_SIM_NODES; i++) {
         if (node_start_ns[i] == INT64_MAX) continue;      /* removed */
-        slot_of[live.node_count] = i;
-        sim_node_config_t *n = &live.nodes[live.node_count++];
+        if (slot_of) slot_of[live->node_count] = i;
+        sim_node_config_t *n = &live->nodes[live->node_count++];
         int from_cfg = config_loaded && i < config->node_count;
         memset(n, 0, sizeof(*n));
         snprintf(n->firmware, sizeof(n->firmware), "%s",
@@ -2007,7 +2045,7 @@ static int save_live_config(const char *path, int timeout_ms, int64_t sim_ns,
              * variant): a type that says so, shared by nodes alike. */
             const sim_board_desc_t *by_ext = sim_board_for_path(n->firmware);
             if (!by_ext || !by_ext->name || strcmp(by_ext->name, nodes[i].board->name) != 0)
-                save_board_type(&live, n, nodes[i].board->name);
+                save_board_type(live, n, nodes[i].board->name);
         }
         if (from_cfg && config->nodes[i].has_peripherals) {
             n->has_peripherals  = 1;
@@ -2015,6 +2053,13 @@ static int save_live_config(const char *path, int timeout_ms, int64_t sim_ns,
             memcpy(n->peripherals, config->nodes[i].peripherals, sizeof(n->peripherals));
         }
     }
+}
+
+static int save_live_config(const char *path, int timeout_ms, int64_t sim_ns,
+                            int for_page) {
+    static sim_normalized_config_t live;
+    int slot_of[MAX_SIM_NODES];               /* saved node -> slot, for the check */
+    build_live_config(&live, timeout_ms, slot_of);
     /* The config's own relative paths stay relative: to the file written,
      * or for the page's Save (whose file is temporary) to the config. */
     char rel_dir[PATH_MAX];
@@ -2078,6 +2123,61 @@ static void ctl_stats(void *u, sim_control_stats_t *o) {
     o->frames_collided = radio_bus.stats.frame_collided;
     o->rx_dropped      = radio_bus.stats.rx_dropped;
 }
+
+/* --run-dir: write config.effective.yaml (what is about to run) and keep the
+ * same configuration, scheduled actions stripped, for scenario.replay.yaml —
+ * there every action lives in `actions`, so a replay never applies one twice.
+ * Called once, after the nodes exist and before simulated time advances. */
+static int run_dir_write_effective_config(int timeout_ms) {
+    static sim_normalized_config_t live;
+    build_live_config(&live, timeout_ms, NULL);
+    char path[1024], header[256];
+    run_dir_path(&g_run_dir, "config.effective.yaml", path, sizeof(path));
+    snprintf(header, sizeof(header),
+             "effective configuration of this run, written by cooja-ng %s\nfrom: %s",
+             CSIM_VERSION, g_config_path ? g_config_path : "(firmware arguments)");
+    FILE *f = fopen(path, "w");
+    int rc = f ? sim_config_write_yaml(&live, f, header, NULL) : -1;   /* paths as stored */
+    if (f && fclose(f) != 0) rc = -1;
+    if (rc != 0) {
+        fprintf(stderr, "--run-dir: cannot write %s\n", path);
+        return -1;
+    }
+    live.test.action_count = 0;
+    size_t len = 0;
+    FILE *m = open_memstream(&g_run_dir.replay_config, &len);
+    if (!m) return -1;
+    rc = sim_config_write_yaml(&live, m, NULL, NULL);
+    fclose(m);
+    return rc;
+}
+
+/* sim_control's action recorder: every mutation, whoever asked for it, lands
+ * in scenario.replay.yaml; the applied ones are events too. */
+static void run_dir_on_action(void *user, const sim_control_action_t *a) {
+    (void)user;
+    char args[384] = "", esc[300];
+    if (strcmp(a->name, "move") == 0) {
+        snprintf(args, sizeof(args), "{\"x\": %.17g, \"y\": %.17g}", a->x, a->y);
+    } else if (a->data) {
+        char raw[257];
+        int n = a->len < 256 ? a->len : 256;
+        memcpy(raw, a->data, (size_t)n);
+        raw[n] = '\0';
+        run_dir_json_string(esc, sizeof(esc), raw);
+        snprintf(args, sizeof(args), "{\"data\": \"%s\"}", esc);
+    } else if (a->firmware) {
+        run_dir_json_string(esc, sizeof(esc), a->firmware);
+        snprintf(args, sizeof(args), "{\"firmware\": \"%s\", \"x\": %.17g, \"y\": %.17g}",
+                 esc, a->x, a->y);
+    }
+    int64_t now = sim_runtime_now_ns(&sim_rt);
+    int seq = run_dir_record_action(&g_run_dir, now, a->name, a->node_id,
+                                    a->applied, args);
+    if (seq >= 0 && a->applied)
+        json_export_action(&json_export_svc, now, a->node_id, a->name, seq, args);
+}
+
 static int ctl_save_config(void *u, const char *path, int for_page) {
     (void)u;
     int64_t now = sim_runtime_now_ns(&sim_rt);
@@ -2455,7 +2555,82 @@ static void mixed_dispatch_event(void *user, const sim_event_t *ev) {
     }
 }
 
-int run_mixed_multinode_test(int argc, char **argv) {
+/* result.json `conditions`: the JSON test vocabulary in the protocol's
+ * spelling — steps and validators are `expect log_contains`, fail_on
+ * patterns are `invariant no_event` over log lines. */
+static void run_dir_record_conditions(const sim_test_config_t *t) {
+    char esc[600];
+    for (int i = 0; i < t->step_count; i++) {
+        run_dir_condition_t *c = run_dir_add_condition(&g_run_dir);
+        if (!c) return;
+        const sim_test_step_t *st = &t->steps[i];
+        run_dir_json_string(esc, sizeof(esc), st->pattern);
+        int o = snprintf(c->condition, sizeof(c->condition), "{\"log_contains\": {");
+        if (st->node >= 0)
+            o += snprintf(c->condition + o, sizeof(c->condition) - (size_t)o,
+                          "\"node\": %d, ", st->node);
+        snprintf(c->condition + o, sizeof(c->condition) - (size_t)o,
+                 "\"text\": \"%s\", \"count\": %d}}", esc,
+                 st->count > 0 ? st->count : 1);
+        c->ok = json_test_svc.step_seq[i] >= 0;
+        if (c->ok) { c->t_ns = json_test_svc.step_t[i]; c->seq = json_test_svc.step_seq[i]; }
+    }
+    for (int i = 0; i < t->validator_count; i++) {
+        run_dir_condition_t *c = run_dir_add_condition(&g_run_dir);
+        if (!c) return;
+        const sim_test_validator_t *v = &t->validators[i];
+        run_dir_json_string(esc, sizeof(esc), v->pattern);
+        int o = snprintf(c->condition, sizeof(c->condition), "{\"log_contains\": {");
+        if (v->node >= 0)
+            o += snprintf(c->condition + o, sizeof(c->condition) - (size_t)o,
+                          "\"node\": %d, ", v->node);
+        snprintf(c->condition + o, sizeof(c->condition) - (size_t)o,
+                 "\"text\": \"%s\", \"count\": %d}}", esc, v->min_count);
+        c->ok = json_test_svc.validator_counts[i] >= v->min_count;
+        if (c->ok && json_test_svc.validator_seq[i] >= 0) {
+            c->t_ns = json_test_svc.validator_t[i];
+            c->seq = json_test_svc.validator_seq[i];
+        }
+    }
+    for (int i = 0; i < t->fail_on_count; i++) {
+        run_dir_condition_t *c = run_dir_add_condition(&g_run_dir);
+        if (!c) return;
+        run_dir_json_string(esc, sizeof(esc), t->fail_on[i]);
+        snprintf(c->condition, sizeof(c->condition),
+                 "{\"no_event\": {\"type\": \"log\", \"text\": \"%s\"}}", esc);
+        c->invariant = true;
+        c->ok = json_test_svc.fail_on_hit != i;
+        if (!c->ok) { c->t_ns = json_test_svc.fail_on_t; c->seq = json_test_svc.fail_on_seq; }
+    }
+}
+
+static void run_dir_record_pending(const sim_test_action_t *act) {
+    static const char *const names[] = { "?", "move", "send", "remove", "add", "send_all" };
+    char args[384] = "", esc[300];
+    if (act->type == TEST_ACTION_MOVE) {
+        snprintf(args, sizeof(args), "{\"x\": %.17g, \"y\": %.17g}", act->x, act->y);
+    } else if (act->type == TEST_ACTION_SEND || act->type == TEST_ACTION_SEND_ALL) {
+        run_dir_json_string(esc, sizeof(esc), act->data);
+        snprintf(args, sizeof(args), "{\"data\": \"%s\"}", esc);
+    }
+    run_dir_record_action(&g_run_dir, act->at_ms * MS_TO_NS,
+                          names[act->type <= TEST_ACTION_SEND_ALL ? act->type : 0],
+                          act->type == TEST_ACTION_SEND_ALL ? -1 : act->node,
+                          false, args);
+}
+
+/* A run that cannot start: say why on stderr and, under --run-dir, in
+ * result.json's `message` too.  Returns the exit code to return. */
+static int run_invalid(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(g_run_dir.message, sizeof(g_run_dir.message), fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "%s\n", g_run_dir.message);
+    return SHELL_EXIT_INVALID;
+}
+
+static int run_mixed_multinode_inner(int argc, char **argv) {
     /* Phase 1 milestone 1: initialize the sim_runtime container.  Zeros the
      * fields and sets run_state to STOPPED.  The event-queue and
      * radio-medium init still happen at their existing call sites below,
@@ -2564,16 +2739,14 @@ int run_mixed_multinode_test(int argc, char **argv) {
     static const char *const value_flags[] = {
         "--gdb", "--pcap", "--plugin", "--renode-freq", "--seed",
         "--save-config", "--script", "--wall-timeout", "--speed",
-        "--ui-bind", "--ui-record", "-n", "-t", "-d", NULL
+        "--ui-bind", "--ui-record", "--run-dir", "-n", "-t", "-d", NULL
     };
     g_cli_board = NULL;              /* this run's own, not a previous one's */
     g_cli_image_boards = 0;
     for (int i = 0; i < argc; i++) {
         for (int k = 0; value_flags[k]; k++) {
-            if (strcmp(argv[i], value_flags[k]) == 0 && i + 1 >= argc) {
-                fprintf(stderr, "%s: missing value\n", argv[i]);
-                return SHELL_EXIT_INVALID;
-            }
+            if (strcmp(argv[i], value_flags[k]) == 0 && i + 1 >= argc)
+                return run_invalid("%s: missing value", argv[i]);
         }
         if (strcmp(argv[i], "--ui") == 0) {
             ui_enabled = 1;
@@ -2717,6 +2890,11 @@ int run_mixed_multinode_test(int argc, char **argv) {
         else if (strncmp(argv[i], "--script=", 9) == 0) {
             script_path = argv[i] + 9;
         }
+        /* --run-dir DIR / --overwrite: claimed by run_mixed_multinode_test
+         * before anything else runs, so even a bad flag leaves a result. */
+        else if (strcmp(argv[i], "--run-dir") == 0 && i + 1 < argc) i++;
+        else if (strncmp(argv[i], "--run-dir=", 10) == 0 ||
+                 strcmp(argv[i], "--overwrite") == 0) { }
         else if (strcmp(argv[i], "--paused") == 0) {
             start_paused = 1;
         }
@@ -2780,7 +2958,7 @@ int run_mixed_multinode_test(int argc, char **argv) {
             if (is_json_file(argv[i])) {
                 /* Load JSON config */
                 if (sim_config_load(&config, argv[i]) != 0)
-                    return SHELL_EXIT_INVALID;
+                    return run_invalid("%s: the configuration does not load", argv[i]);
                 config_loaded = 1;
                 node_cfg_src = &config;
                 config_path = argv[i];
@@ -2793,8 +2971,7 @@ int run_mixed_multinode_test(int argc, char **argv) {
                 firmware_paths[firmware_count++] = argv[i];
             }
         } else {
-            fprintf(stderr, "unknown option '%s'\n", argv[i]);
-            return SHELL_EXIT_INVALID;
+            return run_invalid("unknown option '%s'", argv[i]);
         }
     }
 
@@ -2925,6 +3102,19 @@ int run_mixed_multinode_test(int argc, char **argv) {
         json_test_service_start(&json_test_svc, &config.test);
     else
         json_test_service_start(&json_test_svc, NULL);
+    /* --run-dir: the events.ndjson exporter goes first in the fan-out, so a
+     * condition satisfied by a line can name the seq that line was given.
+     * Radio-state tracking only adds observer events; it changes no run. */
+    if (g_run_dir.active) {
+        if (json_export_open(&json_export_svc, g_run_dir.events_path) != 0)
+            return 4;   /* simulator_error */
+        g_run_dir.events_written = true;
+        sim_service_attach(&sim_rt,
+                           sim_registry_find_service(&g_registry, "json-export"),
+                           &json_export_svc);
+        sim_runtime_set_radio_state_tracking(&sim_rt, true);
+        json_test_svc.evidence = &json_export_svc;
+    }
     sim_service_attach(&sim_rt,
                        sim_registry_find_service(&g_registry, "json-test"),
                        &json_test_svc);
@@ -3026,10 +3216,8 @@ sim_restart:
                           ? config.nodes[i].secure_firmware : NULL;
         int type_idx = (config_loaded && i < config.node_count)
                        ? mote_type_index(config.nodes[i].type_name) : -1;
-        if (init_node(i, fw, sfw, node_id, type_idx) != 0) {
-            fprintf(stderr, "Failed to initialize node %d\n", node_id);
-            return SHELL_EXIT_INVALID;
-        }
+        if (init_node(i, fw, sfw, node_id, type_idx) != 0)
+            return run_invalid("Failed to initialize node %d (%s)", node_id, fw);
         nodes[i].last_execute_ns = 0;
         if (nodes[i].clock_deviation != 1.0)
             printf("  Node %d: clock deviation=%.10f\n", nodes[i].id, nodes[i].clock_deviation);
@@ -3510,8 +3698,10 @@ sim_restart:
             }
         }
         if (plugin_failed) {
+            /* A plugin that does not load is a configuration error, not a
+             * run without it: the result would be of another experiment. */
             ui_service_destroy(&ui_svc);
-            return SHELL_EXIT_INVALID;
+            return run_invalid("plugin: a plugin or built-in service did not load (see above)");
         }
         /* A plugin service may want the radio-state stream (e.g. an energy /
          * duty-cycle tracker): it is turned on when any plugin service was
@@ -3550,9 +3740,10 @@ sim_restart:
         const sim_medium_type_t *mt =
             sim_registry_find_radio_medium(&g_registry, config.medium_name);
         if (!mt) {
-            fprintf(stderr, "medium: unknown type '%s'\n", config.medium_name);
+            /* No silent fallback: a run on another medium than the one asked
+             * for answers a question nobody put. */
             ui_service_destroy(&ui_svc);
-            return SHELL_EXIT_INVALID;
+            return run_invalid("medium: unknown type '%s'", config.medium_name);
         } else {
             /* Run the named medium on the UDGM pipeline with its own policy.
              * configure_udgm sets type+params (+ the built-in ops), then we
@@ -3649,6 +3840,30 @@ sim_restart:
      * never influences the simulation: it only ends the run. */
     bool wall_timeout_hit = false;
     bool ui_test_verdict_noted = false;   /* --ui: the verdict, said once */
+
+    /* --run-dir: record what is about to run.  Once per process — a UI
+     * restart re-enters here, and the evidence is of the run as started. */
+    if (g_run_dir.active && !g_run_dir.replay_config) {
+        if (run_dir_write_effective_config(sim_ms) != 0)
+            return 4;   /* simulator_error */
+        g_run_dir.seed = config.seed;
+        g_run_dir.nodes = node_count;
+        for (int i = 0; i < node_count; i++) {
+            const char *type = (config_loaded && i < config.node_count)
+                               ? config.nodes[i].type_name : "";
+            run_dir_add_firmware(&g_run_dir, nodes[i].firmware_path, type,
+                                 nodes[i].id);
+            if (nodes[i].secure_firmware_path[0])
+                run_dir_add_firmware(&g_run_dir, nodes[i].secure_firmware_path,
+                                     type, nodes[i].id);
+        }
+        /* Wall-clock inputs make a run unrepeatable from its seed alone. */
+        g_run_dir.nondeterministic =
+            ui_enabled || shell_enabled || sim_control_pacing(&sim_ctl) ||
+            sim_rt.clock_source != NULL ||
+            (config_loaded && config.has_serial_socket);
+        sim_ctl.on_action = run_dir_on_action;
+    }
 
     int ss_has_command = sim_external_command_launched(&external_cmd);
     int64_t clock_quantum_end = INT64_MIN;   /* end of the master's current quantum */
@@ -4180,6 +4395,19 @@ sim_restart:
     /* End-of-run JSON test resolution + "--- Test Results ---" report
      * (M35: json_test service).  Returns the process exit code. */
     int test_exit_code = json_test_report(&json_test_svc, sim_ns);
+    if (g_run_dir.active) {
+        /* A mote's own clock can be ahead of the kernel's when the run
+         * stops; the run lasted until its last recorded event. */
+        g_run_dir.simulation_time_ns =
+            json_export_svc.max_t > sim_ns ? json_export_svc.max_t : sim_ns;
+        g_run_dir.t_regressions = json_export_svc.t_regressions;
+        if (config_loaded && config.has_test && !config.has_js_script)
+            run_dir_record_conditions(&config.test);
+        /* Scheduled actions the run ended before: accepted, not applied. */
+        if (config_loaded && config.has_test)
+            for (int a = action_idx; a < config.test.action_count; a++)
+                run_dir_record_pending(&config.test.actions[a]);
+    }
     /* Script verdict (shell service): the exit code says what kind of
      * failure it was (docs/shell.md "Exit codes"). */
     int shell_code = shell_service_report(&shell_svc, sim_ns - sim_start_ns);
@@ -4396,4 +4624,33 @@ sim_restart:
            mips, mips / node_count);
 
     return test_exit_code;
+}
+
+/* Entry point.  --run-dir is claimed before anything else so that every way
+ * a run can end — a bad flag, a config that does not load, an assertion, the
+ * wall clock — leaves a result.json saying which (docs/design/agent-plan.md). */
+int run_mixed_multinode_test(int argc, char **argv) {
+    const char *dir = NULL;
+    bool overwrite = false;
+    for (int i = 0; i < argc; i++) {
+        if (strcmp(argv[i], "--run-dir") == 0 && i + 1 < argc) dir = argv[++i];
+        else if (strncmp(argv[i], "--run-dir=", 10) == 0) dir = argv[i] + 10;
+        else if (strcmp(argv[i], "--overwrite") == 0) overwrite = true;
+    }
+    memset(&g_run_dir, 0, sizeof(g_run_dir));
+    if (overwrite && !dir) {
+        fprintf(stderr, "--overwrite: only meaningful with --run-dir\n");
+        return SHELL_EXIT_INVALID;
+    }
+    if (dir && run_dir_begin(&g_run_dir, dir, overwrite, get_time_ms()) != 0)
+        return SHELL_EXIT_INVALID;
+
+    int rc = run_mixed_multinode_inner(argc, argv);
+
+    if (g_run_dir.active) {
+        json_export_close(&json_export_svc);
+        if (run_dir_finish(&g_run_dir, rc, get_time_ms()) != 0 && rc == 0)
+            rc = 4;   /* simulator_error: the evidence could not be written */
+    }
+    return rc;
 }

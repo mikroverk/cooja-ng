@@ -126,6 +126,7 @@ COMMON_SOURCES = $(COMMON_SRC_DIR)/elf_loader.c \
                  $(COMMON_SRC_DIR)/sim_event_queue.c \
                  $(COMMON_SRC_DIR)/gdb_stub.c \
                  $(COMMON_SRC_DIR)/pcap_writer.c \
+                 $(COMMON_SRC_DIR)/sha256.c \
                  $(COMMON_SRC_DIR)/renode_proto.c \
                  $(COMMON_SRC_DIR)/mock_sim_host.c \
                  $(COMMON_SRC_DIR)/aes128.c
@@ -150,6 +151,9 @@ SERVICES_SOURCES = $(SERVICES_SRC_DIR)/builtin_services.c \
                    $(SERVICES_SRC_DIR)/pcap_service.c \
                    $(SERVICES_SRC_DIR)/progress_service.c \
                    $(SERVICES_SRC_DIR)/json_test_service.c \
+                   $(SERVICES_SRC_DIR)/json_export_service.c \
+                   $(SERVICES_SRC_DIR)/run_dir.c \
+                   $(SERVICES_SRC_DIR)/capabilities.c \
                    $(SERVICES_SRC_DIR)/js_test_service.c \
                    $(SERVICES_SRC_DIR)/gdb_service.c \
                    $(SERVICES_SRC_DIR)/websocket_ui_service.c \
@@ -396,7 +400,20 @@ $(BUILD_DIR)/test_%.o: $(TEST_DIR)/%.c | $(BUILD_DIR)
 # which only pulls the members something references and would hide a leak.
 # It then links that main against libcsim.a too, which fails if the archive
 # came out without a usable symbol index.
-CSIM_LIB_OBJECTS = $(COMMON_OBJECTS) $(SIM_OBJECTS) $(SERVICES_OBJECTS) $(MOTES_OBJECTS) $(OBJECTS) $(ARM_OBJECTS) $(CHIPS_OBJECTS) $(RISCV_OBJECTS) $(NATIVE_OBJECTS) $(UI_OBJECTS) $(LIB_OBJECTS) $(QUICKJS_OBJECTS) $(YAML_OBJECTS) $(LINENOISE_OBJECTS)
+CSIM_LIB_OBJECTS = $(BUILD_DIR)/csim_commit.o $(COMMON_OBJECTS) $(SIM_OBJECTS) $(SERVICES_OBJECTS) $(MOTES_OBJECTS) $(OBJECTS) $(ARM_OBJECTS) $(CHIPS_OBJECTS) $(RISCV_OBJECTS) $(NATIVE_OBJECTS) $(UI_OBJECTS) $(LIB_OBJECTS) $(QUICKJS_OBJECTS) $(YAML_OBJECTS) $(LINENOISE_OBJECTS)
+
+# The revision a run's evidence names (result.json, capabilities), part of the
+# library set since run_dir.c and capabilities.c read it.  Rewritten only when
+# it changes, so it is never stale and never forces a relink; a tree with local
+# edits says so.  No git (a release tarball) = no commit recorded.
+CSIM_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null)$(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
+$(BUILD_DIR)/csim_commit.c: FORCE | $(BUILD_DIR)
+	@echo 'const char csim_commit[] = "$(CSIM_COMMIT)";' > $@.tmp
+	@cmp -s $@.tmp $@ || cp $@.tmp $@
+	@rm -f $@.tmp
+$(BUILD_DIR)/csim_commit.o: $(BUILD_DIR)/csim_commit.c
+	$(CC) $(CFLAGS) -c $< -o $@
+FORCE:
 
 $(BUILD_DIR)/test_runner: $(CSIM_LIB_OBJECTS) $(TEST_OBJECTS) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)

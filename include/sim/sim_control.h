@@ -146,9 +146,33 @@ enum {
 
 #define SIM_CONTROL_PENDING_MAX 512
 
+/* One mutation of the running simulation, reported to the action recorder
+ * (sim_control_t.on_action).  Every client — JSON test actions, the JS
+ * executor, the shell, the UI — mutates through sim_control, so this is the
+ * single place a run's scenario.replay.yaml learns what was done to it. */
+typedef struct sim_control_action {
+    const char    *name;      /* "move" "send" "send_all" "remove" "add" */
+    int            node_id;   /* < 0 = no single node (send_all)          */
+    bool           applied;   /* false = refused (unknown node, ...)      */
+    double         x, y;      /* move; add with a position                */
+    const uint8_t *data;      /* send / send_all                          */
+    int            len;
+    const char    *firmware;  /* add of a new node: firmware or type name */
+} sim_control_action_t;
+
+typedef void (*sim_control_action_cb)(void *user,
+                                      const sim_control_action_t *a);
+
 typedef struct sim_control {
     sim_runtime_t     *sim;
     sim_control_ops_t  ops;
+
+    /* Action recorder; NULL = nobody records (the default). */
+    sim_control_action_cb on_action;
+    void                 *on_action_user;
+    /* Slot added without SIM_CONTROL_START: the reboot that starts it is part
+     * of the same `add`, not a second action. */
+    int                   unstarted_add_idx;
 
     /* Wall-clock pacing target: sim seconds per wall second.  0 = unpaced
      * (run as fast as possible).  Only stored here; the loop paces. */
