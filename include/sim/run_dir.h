@@ -17,6 +17,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #define RUN_DIR_PROTOCOL        "agent-sim/0.3"
 #define RUN_DIR_MAX_ACTIONS     256
@@ -69,6 +70,10 @@ typedef struct run_dir {
     int                 condition_count;
     run_dir_condition_t conditions[RUN_DIR_MAX_CONDITIONS];
     char   message[512];             /* why a run never started, "" = n/a */
+    /* The `metrics` object of result.json is written by whoever accumulated
+     * them (the events exporter); NULL writes `{}`. */
+    void  (*write_metrics)(void *user, FILE *out, int64_t end_ns);
+    void   *metrics_user;
 } run_dir_t;
 
 /* Create `dir` (parents included) and claim it.  A directory that already

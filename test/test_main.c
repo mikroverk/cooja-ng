@@ -151,6 +151,7 @@ static void usage(FILE *f, const char *prog) {
     fprintf(f, "(for running simulations, cngsim is the friendlier command: cngsim help)\n\n");
     fprintf(f, "Simulate:     test <config.yaml|json | firmware...> [options]   (mixed-multinode: the same)\n");
     fprintf(f, "              -t MS  -n N  -d MS  --seed N  -v  -q  --save-config OUT.yaml  --board NAME|FILE=NAME\n");
+    fprintf(f, "              --run-dir DIR [--overwrite] [--cpu-events]   agent evidence (docs/design/agent-plan.md)\n");
     fprintf(f, "              --ui [PORT]  --ui-bind ADDR  --ui-edit  --ui-record FILE  --paused  --speed N|max|realtime\n");
     fprintf(f, "              --shell  --script FILE  --wall-timeout DUR  --gdb [NODE:]PORT  --gdb-wait\n");
     fprintf(f, "              --pcap FILE  --plugin LIB.so  --renode [ADDR:MAIN:ASYNC]  --renode-freq HZ\n");

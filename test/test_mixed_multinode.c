@@ -200,6 +200,7 @@ static pcap_service_t pcap_svc = { 0 };
  * exporter.  Both inert unless --run-dir was given. */
 static run_dir_t g_run_dir;
 static json_export_service_t json_export_svc;
+static bool g_cpu_events;   /* --cpu-events: write cpu transitions as events */
 
 /* Statistics counters */
 static int stat_rf_frames = 0;       /* total TX frames (all node types) */
@@ -2894,7 +2895,8 @@ static int run_mixed_multinode_inner(int argc, char **argv) {
          * before anything else runs, so even a bad flag leaves a result. */
         else if (strcmp(argv[i], "--run-dir") == 0 && i + 1 < argc) i++;
         else if (strncmp(argv[i], "--run-dir=", 10) == 0 ||
-                 strcmp(argv[i], "--overwrite") == 0) { }
+                 strcmp(argv[i], "--overwrite") == 0 ||
+                 strcmp(argv[i], "--cpu-events") == 0) { }
         else if (strcmp(argv[i], "--paused") == 0) {
             start_paused = 1;
         }
@@ -3109,11 +3111,17 @@ static int run_mixed_multinode_inner(int argc, char **argv) {
         if (json_export_open(&json_export_svc, g_run_dir.events_path) != 0)
             return 4;   /* simulator_error */
         g_run_dir.events_written = true;
+        json_export_svc.cpu_events = g_cpu_events;
         sim_service_attach(&sim_rt,
                            sim_registry_find_service(&g_registry, "json-export"),
                            &json_export_svc);
+        /* The exact radio and CPU state streams (docs/energest.md) feed the
+         * exporter's time in state; both gates change no run. */
         sim_runtime_set_radio_state_tracking(&sim_rt, true);
+        sim_runtime_set_power_states(&sim_rt, true);
         json_test_svc.evidence = &json_export_svc;
+        g_run_dir.write_metrics = json_export_write_metrics;
+        g_run_dir.metrics_user  = &json_export_svc;
     }
     sim_service_attach(&sim_rt,
                        sim_registry_find_service(&g_registry, "json-test"),
@@ -4631,13 +4639,19 @@ sim_restart:
  * wall clock — leaves a result.json saying which (docs/design/agent-plan.md). */
 int run_mixed_multinode_test(int argc, char **argv) {
     const char *dir = NULL;
-    bool overwrite = false;
+    bool overwrite = false, cpu_events = false;
     for (int i = 0; i < argc; i++) {
         if (strcmp(argv[i], "--run-dir") == 0 && i + 1 < argc) dir = argv[++i];
         else if (strncmp(argv[i], "--run-dir=", 10) == 0) dir = argv[i] + 10;
         else if (strcmp(argv[i], "--overwrite") == 0) overwrite = true;
+        else if (strcmp(argv[i], "--cpu-events") == 0) cpu_events = true;
     }
     memset(&g_run_dir, 0, sizeof(g_run_dir));
+    g_cpu_events = cpu_events;
+    if (cpu_events && !dir) {
+        fprintf(stderr, "--cpu-events: only meaningful with --run-dir\n");
+        return SHELL_EXIT_INVALID;
+    }
     if (overwrite && !dir) {
         fprintf(stderr, "--overwrite: only meaningful with --run-dir\n");
         return SHELL_EXIT_INVALID;

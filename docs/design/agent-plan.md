@@ -99,3 +99,32 @@ the protocol's conformance checker on each when `AGENT_SIM_PROTOCOL` points at t
 
 Loading `scenario.replay.yaml` back through `test`, sessions (`run_until`, `action`,
 `observe`), `rx` events, metrics, and the JS test engine's conditions in `result.json`.
+
+## M4 — state timing
+
+The research primitive is the state timeline: every radio and CPU state transition with an
+exact stamp, and time in each state per node.  The streams themselves — the chip models' state
+callbacks (CC2420, CC2538, nRF52840, nRF54L15), the cores' power-mode transitions with the LPM
+level, the per-core clocks and the monotone per-node stamps, the component lanes, the air-time
+events — landed on main with the energest plugin's exact time in state (#103, #102, #106;
+design and validation in `docs/energest.md`, the agreement against the firmware's own Energest
+in `tools/check-energest-agreement.py` and `tools/check-energest.sh`).  They are on while
+power-state tracking is on (`sim_runtime_set_power_states`), which a run directory turns on.
+
+What the run directory adds on top of those streams:
+
+- **Time in state in `result.json`**: the events exporter sums every radio and CPU transition
+  it sees per node (a node starts with its radio off and its core executing at `mote_added`)
+  into `radio_time_in_state`, `radio_duty_cycle` and `cpu_time_in_state`, each with its
+  definition, the cores' own `lpm_ns` totals (`SIM_OBS_CPU_STATE`) as the cross-check.  The
+  sums use the same stamps the energest plugin's CSV does, so the two agree by construction.
+- **`cpu` events** in `events.ndjson` with `--cpu-events` (`active`, `lpm0`..`lpm4`, `sleep`,
+  `pm1`..`pm3`): roughly a thousand lines per node-second on a Contiki tick, which is why they
+  are opt-in; the sums are kept either way.
+- **Ordering**: stamps are written as they are and a step backwards within a node is declared
+  in `event_time_regressions`, which the protocol's E1 rule allows exactly that many of (an ARM
+  overrun wound back at its slice horizon, issue #76, steps the node's clock back; a cc2538
+  frame's bus `tx` end is after the chip's own TX→RX change).  Raising such stamps to the
+  node's previous one was tried and withdrawn: it moved cpu and radio changes by milliseconds
+  onto late log stamps.  The time-in-state sums use the unraised stamps.
+- `capabilities --json` lists the `cpu` observation and the three metrics.

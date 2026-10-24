@@ -78,12 +78,17 @@ int csim_print_capabilities(FILE *out) {
     fputs("  },\n", out);
 
     /* Exactly the event types json_export_service writes. */
-    fputs("  \"observations\": [\"log\", \"tx\", \"radio\", \"led\", \"interference\", "
-          "\"mote_added\", \"mote_removed\", \"action\"],\n", out);
+    fputs("  \"observations\": [\"log\", \"tx\", \"radio\", \"cpu\", \"led\", "
+          "\"interference\", \"mote_added\", \"mote_removed\", \"action\"],\n", out);
     /* The JSON test vocabulary in the protocol's spelling: steps and
      * validators are log_contains, fail_on is no_event over log lines. */
     fputs("  \"conditions\": [\"log_contains\", \"no_event\"],\n", out);
-    fputs("  \"metrics\": {},\n", out);
+    /* Exactly what json_export_write_metrics() puts in result.json. */
+    fputs("  \"metrics\": {\n"
+          "    \"radio_time_in_state\": { \"unit\": \"ns\", \"definition\": \"per node, nanoseconds in off/on/tx/rx summed from the run's radio events\" },\n"
+          "    \"cpu_time_in_state\": { \"unit\": \"ns\", \"definition\": \"per node, nanoseconds in active/lpm0..lpm4/sleep summed from the run's cpu transitions\" },\n"
+          "    \"radio_duty_cycle\": { \"unit\": \"ratio\", \"definition\": \"per node, (on+tx+rx)/(off+on+tx+rx) from radio_time_in_state\" }\n"
+          "  },\n", out);
 
     fputs("  \"media\": [", out);
     for (int i = 0; i < reg.media_count; i++)
@@ -102,7 +107,8 @@ int csim_print_capabilities(FILE *out) {
           "      \"udgm: no capture effect, no path loss inside tx_range\"\n    ],\n"
           "    \"notes\": [\n"
           "      \"tx is recorded when the frame completes, stamped with its start; there is no rx event yet\",\n"
-          "      \"radio and led states of MSP430 motes are sampled once per scheduler slice, so their t is the slice time, not the register write\",\n"
+          "      \"radio state is stamped at the chip's state change from the core's cycle clock on CC2420, CC2538, nRF52840 and nRF54L15; led states are sampled once per scheduler slice\",\n"
+          "      \"cpu transitions are summed into cpu_time_in_state on every run but written as events only with --cpu-events\",\n"
           "      \"send_all is recorded as one action without a node\"\n"
           "    ]\n  }\n}\n", out);
     return 0;
