@@ -52,6 +52,7 @@
 #include "pcap_writer.h"
 #include "pcap_service.h"
 #include "json_export_service.h"
+#include "metrics_service.h"
 #include "run_dir.h"
 #include "progress_service.h"
 #include <stdio.h>
@@ -80,6 +81,7 @@
 /* node_type_t / mixed_node_t / rf_listener_ctx_t / sim_mote_env_t live
  * in src/motes/mote_impl.h (Phase 4, M18) — shared with the per-kind
  * mote modules. */
+#include <sys/stat.h>
 #include "mote_impl.h"
 
 /* M61: the TSCH-ACK trace fetches a node's CC2420 via get_interface and passes
@@ -201,6 +203,8 @@ static pcap_service_t pcap_svc = { 0 };
 static run_dir_t g_run_dir;
 static json_export_service_t json_export_svc;
 static bool g_cpu_events;   /* --cpu-events: write cpu transitions as events */
+/* Log-convention metrics (test.metrics) for result.json; inert without --run-dir. */
+static metrics_service_t metrics_svc;
 
 /* Statistics counters */
 static int stat_rf_frames = 0;       /* total TX frames (all node types) */
@@ -2740,7 +2744,7 @@ static int run_mixed_multinode_inner(int argc, char **argv) {
     static const char *const value_flags[] = {
         "--gdb", "--pcap", "--plugin", "--renode-freq", "--seed",
         "--save-config", "--script", "--wall-timeout", "--speed",
-        "--ui-bind", "--ui-record", "--run-dir", "-n", "-t", "-d", NULL
+        "--ui-bind", "--ui-record", "--run-dir", "--seeds", "-n", "-t", "-d", NULL
     };
     g_cli_board = NULL;              /* this run's own, not a previous one's */
     g_cli_image_boards = 0;
@@ -3120,8 +3124,19 @@ static int run_mixed_multinode_inner(int argc, char **argv) {
         sim_runtime_set_radio_state_tracking(&sim_rt, true);
         sim_runtime_set_power_states(&sim_rt, true);
         json_test_svc.evidence = &json_export_svc;
-        g_run_dir.write_metrics = json_export_write_metrics;
-        g_run_dir.metrics_user  = &json_export_svc;
+        run_dir_add_metrics_writer(&g_run_dir, json_export_write_metrics, &json_export_svc);
+        if (config.test.metric_count > 0) {
+            if (metrics_service_start(&metrics_svc, &config.test) != 0) {
+                fprintf(stderr, "metrics: %s\n", metrics_svc.error);
+                snprintf(g_run_dir.message, sizeof(g_run_dir.message),
+                         "metrics: %s", metrics_svc.error);
+                return SHELL_EXIT_INVALID;   /* configuration_error */
+            }
+            sim_service_attach(&sim_rt,
+                               sim_registry_find_service(&g_registry, "metrics"),
+                               &metrics_svc);
+            run_dir_add_metrics_writer(&g_run_dir, metrics_service_write, &metrics_svc);
+        }
     }
     sim_service_attach(&sim_rt,
                        sim_registry_find_service(&g_registry, "json-test"),
@@ -4634,18 +4649,257 @@ sim_restart:
     return test_exit_code;
 }
 
+/* --- --seeds: one run per seed, each in its own process and run directory,
+ * and an aggregate that never conceals a failed seed (agent-sim M4). ------ */
+
+static int parse_seeds(const char *spec, int *out, int cap) {
+    int n = 0;
+    const char *p = spec;
+    while (*p) {
+        char *end;
+        long a = strtol(p, &end, 10);
+        if (end == p) return -1;
+        long b = a;
+        if (*end == '-') { p = end + 1; b = strtol(p, &end, 10); if (end == p) return -1; }
+        if (a == 0 || b == 0 || b < a || b - a > 1000) return -1;
+        for (long s = a; s <= b; s++) { if (n >= cap) return -1; out[n++] = (int)s; }
+        p = end;
+        if (*p == ',') p++;
+        else if (*p) return -1;
+    }
+    return n;
+}
+
+static char *read_file(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long len = ftell(f); fseek(f, 0, SEEK_SET);
+    char *buf = malloc((size_t)len + 1);
+    if (!buf) { fclose(f); return NULL; }
+    size_t got = fread(buf, 1, (size_t)len, f); fclose(f);
+    buf[got] = '\0';
+    return buf;
+}
+
+/* Aggregate the same path of every seed's metrics: numbers become
+ * {mean, min, max, per_seed}, objects recurse on the keys all seeds share,
+ * anything else keeps the first seed's value. */
+static cJSON *aggregate_values(cJSON **vals, int n) {
+    bool all_num = true, all_obj = true;
+    for (int i = 0; i < n; i++) {
+        if (!vals[i]) return NULL;
+        if (!cJSON_IsNumber(vals[i])) all_num = false;
+        if (!cJSON_IsObject(vals[i])) all_obj = false;
+    }
+    if (all_num) {
+        cJSON *o = cJSON_CreateObject();
+        double sum = 0, mn = vals[0]->valuedouble, mx = mn;
+        cJSON *per = cJSON_CreateArray();
+        for (int i = 0; i < n; i++) {
+            double v = vals[i]->valuedouble;
+            sum += v; if (v < mn) mn = v; if (v > mx) mx = v;
+            cJSON_AddItemToArray(per, cJSON_CreateNumber(v));
+        }
+        cJSON_AddNumberToObject(o, "mean", sum / n);
+        cJSON_AddNumberToObject(o, "min", mn);
+        cJSON_AddNumberToObject(o, "max", mx);
+        cJSON_AddItemToObject(o, "per_seed", per);
+        return o;
+    }
+    if (all_obj) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON *k;
+        cJSON_ArrayForEach(k, vals[0]) {
+            cJSON *sub[64];
+            if (n > 64) break;
+            bool shared = true;
+            for (int i = 0; i < n; i++) {
+                sub[i] = cJSON_GetObjectItemCaseSensitive(vals[i], k->string);
+                if (!sub[i]) shared = false;
+            }
+            if (!shared) continue;
+            cJSON *a = aggregate_values(sub, n);
+            if (a) cJSON_AddItemToObject(o, k->string, a);
+        }
+        return o;
+    }
+    return cJSON_Duplicate(vals[0], 1);
+}
+
+/* How to re-run this program for --seeds: test_runner's main sets them (its
+ * argv[0] and the mode word); another host of the runner (cngsim has its own
+ * command line) leaves the path NULL and --seeds is refused there. */
+const char *csim_program_path = NULL;
+const char *csim_program_mode = "test";
+
+static int run_seeds(int argc, char **argv, const char *spec, const char *dir, bool overwrite) {
+    int seeds[64];
+    int n = parse_seeds(spec, seeds, 64);
+    if (n <= 0) {
+        fprintf(stderr, "--seeds: expected a list such as 1,2,3 or 1-5 (non-zero, at most 64), got '%s'\n", spec);
+        return SHELL_EXIT_INVALID;
+    }
+    if (!dir) { fprintf(stderr, "--seeds: needs --run-dir DIR (one directory per seed under it)\n"); return SHELL_EXIT_INVALID; }
+    if (!csim_program_path) {
+        fprintf(stderr, "--seeds: only test_runner can re-run itself; under cngsim run the seeds one at a time\n");
+        return SHELL_EXIT_INVALID;
+    }
+    char path[1200];
+    snprintf(path, sizeof(path), "%s/aggregate.json", dir);
+    if (!overwrite && access(path, F_OK) == 0) {
+        fprintf(stderr, "--run-dir %s already holds a finished seeds run (aggregate.json); "
+                        "use a fresh directory or --overwrite\n", dir);
+        return SHELL_EXIT_INVALID;
+    }
+    if (mkdir(dir, 0777) != 0 && errno != EEXIST) {
+        fprintf(stderr, "--run-dir: cannot create %s: %s\n", dir, strerror(errno));
+        return SHELL_EXIT_INVALID;
+    }
+    cJSON *results[64] = {0};
+    int codes[64];
+    int exit_code = 0;
+    int passes = 0, fails = 0, other = 0;
+    double wall0 = get_time_ms();
+    for (int s = 0; s < n; s++) {
+        char seed_dir[1100], seed_arg[16], log_path[1200];
+        snprintf(seed_dir, sizeof(seed_dir), "%s/seed-%d", dir, seeds[s]);
+        snprintf(seed_arg, sizeof(seed_arg), "%d", seeds[s]);
+        mkdir(seed_dir, 0777);
+        snprintf(log_path, sizeof(log_path), "%s/console.log", seed_dir);
+        /* the child's argv: ours without --seeds/--seed/--run-dir, plus this seed's */
+        char *cargv[256]; int ca = 0;
+        cargv[ca++] = (char *)csim_program_path;
+        cargv[ca++] = (char *)csim_program_mode;
+        for (int i = 0; i < argc && ca < 250; i++) {
+            if ((strcmp(argv[i], "--seeds") == 0 || strcmp(argv[i], "--seed") == 0 ||
+                 strcmp(argv[i], "--run-dir") == 0) && i + 1 < argc) { i++; continue; }
+            if (strncmp(argv[i], "--seeds=", 8) == 0 || strncmp(argv[i], "--seed=", 7) == 0 ||
+                strncmp(argv[i], "--run-dir=", 10) == 0) continue;
+            cargv[ca++] = argv[i];
+        }
+        cargv[ca++] = "--seed"; cargv[ca++] = seed_arg;
+        cargv[ca++] = "--run-dir"; cargv[ca++] = seed_dir;
+        if (overwrite) cargv[ca++] = "--overwrite";
+        cargv[ca] = NULL;
+        fflush(stdout); fflush(stderr);
+        pid_t pid = fork();
+        if (pid < 0) { fprintf(stderr, "--seeds: fork: %s\n", strerror(errno)); return 4; }
+        if (pid == 0) {
+            int fd = open(log_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); }
+            execvp(csim_program_path, cargv);
+            fprintf(stderr, "--seeds: cannot re-run %s: %s\n", csim_program_path, strerror(errno));
+            _exit(126);
+        }
+        int status = 0;
+        waitpid(pid, &status, 0);
+        codes[s] = WIFEXITED(status) ? WEXITSTATUS(status) : 4;
+        char rpath[1300];
+        snprintf(rpath, sizeof(rpath), "%s/result.json", seed_dir);
+        char *txt = read_file(rpath);
+        results[s] = txt ? cJSON_Parse(txt) : NULL;
+        free(txt);
+        const char *verdict = "inconclusive", *reason = "simulator_error";
+        double sim_s = 0;
+        if (results[s]) {
+            cJSON *v = cJSON_GetObjectItemCaseSensitive(results[s], "verdict");
+            cJSON *r = cJSON_GetObjectItemCaseSensitive(results[s], "termination_reason");
+            cJSON *t = cJSON_GetObjectItemCaseSensitive(results[s], "simulation_time_ns");
+            if (cJSON_IsString(v)) verdict = v->valuestring;
+            if (cJSON_IsString(r)) reason = r->valuestring;
+            if (cJSON_IsNumber(t)) sim_s = t->valuedouble / 1e9;
+        }
+        if (strcmp(verdict, "pass") == 0) passes++; else if (strcmp(verdict, "fail") == 0) fails++; else other++;
+        if (codes[s] != 0 && exit_code == 0) exit_code = codes[s];
+        printf("seed %d: %s (%s, exit %d, %.1f s simulated) -> %s\n", seeds[s], verdict, reason,
+               codes[s], sim_s, seed_dir);
+        fflush(stdout);
+    }
+    /* aggregate.json */
+    cJSON *agg = cJSON_CreateObject();
+    cJSON *first = NULL;
+    for (int s = 0; s < n && !first; s++) first = results[s];
+    const char *copy[] = { "protocol", "simulator", "version", "commit", NULL };
+    for (int k = 0; copy[k]; k++) {
+        cJSON *it = first ? cJSON_GetObjectItemCaseSensitive(first, copy[k]) : NULL;
+        if (it) cJSON_AddItemToObject(agg, copy[k], cJSON_Duplicate(it, 1));
+    }
+    cJSON_AddBoolToObject(agg, "aggregate", 1);
+    cJSON_AddStringToObject(agg, "run_dir", dir);
+    cJSON_AddStringToObject(agg, "verdict", (fails || other) ? (fails ? "fail" : "inconclusive") : "pass");
+    cJSON_AddNumberToObject(agg, "exit_code", exit_code);
+    cJSON_AddNumberToObject(agg, "wall_ms", get_time_ms() - wall0);
+    cJSON *arr = cJSON_AddArrayToObject(agg, "seeds");
+    for (int s = 0; s < n; s++) {
+        cJSON *e = cJSON_CreateObject();
+        char rel[64]; snprintf(rel, sizeof(rel), "seed-%d", seeds[s]);
+        cJSON_AddNumberToObject(e, "seed", seeds[s]);
+        cJSON_AddStringToObject(e, "run_dir", rel);
+        cJSON_AddNumberToObject(e, "exit_code", codes[s]);
+        const char *keys[] = { "verdict", "termination_reason", "simulation_time_ns", "wall_ms", "error", NULL };
+        for (int k = 0; keys[k]; k++) {
+            cJSON *it = results[s] ? cJSON_GetObjectItemCaseSensitive(results[s], keys[k]) : NULL;
+            if (it) cJSON_AddItemToObject(e, keys[k], cJSON_Duplicate(it, 1));
+        }
+        if (!results[s]) cJSON_AddStringToObject(e, "verdict", "inconclusive");
+        cJSON_AddItemToArray(arr, e);
+    }
+    /* metrics: every metric all seeds report, its value aggregated leaf by leaf */
+    cJSON *metrics = cJSON_AddObjectToObject(agg, "metrics");
+    if (first) {
+        cJSON *fm = cJSON_GetObjectItemCaseSensitive(first, "metrics");
+        cJSON *m;
+        cJSON_ArrayForEach(m, fm) {
+            cJSON *vals[64]; bool all = true;
+            for (int s = 0; s < n; s++) {
+                cJSON *sm = results[s] ? cJSON_GetObjectItemCaseSensitive(results[s], "metrics") : NULL;
+                cJSON *it = sm ? cJSON_GetObjectItemCaseSensitive(sm, m->string) : NULL;
+                vals[s] = it ? cJSON_GetObjectItemCaseSensitive(it, "value") : NULL;
+                if (!vals[s]) all = false;
+            }
+            cJSON *o = cJSON_CreateObject();
+            const char *copy2[] = { "unit", "definition", NULL };
+            for (int k = 0; copy2[k]; k++) {
+                cJSON *it = cJSON_GetObjectItemCaseSensitive(m, copy2[k]);
+                if (it) cJSON_AddItemToObject(o, copy2[k], cJSON_Duplicate(it, 1));
+            }
+            if (all) {
+                cJSON *a = aggregate_values(vals, n);
+                if (a) cJSON_AddItemToObject(o, "value", a);
+                cJSON_AddStringToObject(o, "aggregation", "every numeric leaf of value across the seeds: mean, min, max and per_seed in seed order");
+            } else {
+                cJSON_AddNullToObject(o, "value");
+                cJSON_AddStringToObject(o, "aggregation", "not every seed reported this metric");
+            }
+            cJSON_AddItemToObject(metrics, m->string, o);
+        }
+    }
+    char *out = cJSON_Print(agg);
+    FILE *f = fopen(path, "w");
+    if (f && out) { fputs(out, f); fputc('\n', f); }
+    if (f) fclose(f);
+    free(out);
+    cJSON_Delete(agg);
+    for (int s = 0; s < n; s++) cJSON_Delete(results[s]);
+    printf("seeds: %d pass, %d fail, %d inconclusive -> %s (exit %d)\n", passes, fails, other, path, exit_code);
+    return exit_code;
+}
+
 /* Entry point.  --run-dir is claimed before anything else so that every way
  * a run can end — a bad flag, a config that does not load, an assertion, the
  * wall clock — leaves a result.json saying which (docs/design/agent-plan.md). */
 int run_mixed_multinode_test(int argc, char **argv) {
-    const char *dir = NULL;
+    const char *dir = NULL, *seeds = NULL;
     bool overwrite = false, cpu_events = false;
     for (int i = 0; i < argc; i++) {
         if (strcmp(argv[i], "--run-dir") == 0 && i + 1 < argc) dir = argv[++i];
         else if (strncmp(argv[i], "--run-dir=", 10) == 0) dir = argv[i] + 10;
         else if (strcmp(argv[i], "--overwrite") == 0) overwrite = true;
         else if (strcmp(argv[i], "--cpu-events") == 0) cpu_events = true;
+        else if (strcmp(argv[i], "--seeds") == 0 && i + 1 < argc) seeds = argv[++i];
+        else if (strncmp(argv[i], "--seeds=", 8) == 0) seeds = argv[i] + 8;
     }
+    if (seeds) return run_seeds(argc, argv, seeds, dir, overwrite);
     memset(&g_run_dir, 0, sizeof(g_run_dir));
     g_cpu_events = cpu_events;
     if (cpu_events && !dir) {
@@ -4666,5 +4920,6 @@ int run_mixed_multinode_test(int argc, char **argv) {
         if (run_dir_finish(&g_run_dir, rc, get_time_ms()) != 0 && rc == 0)
             rc = 4;   /* simulator_error: the evidence could not be written */
     }
+    metrics_service_stop(&metrics_svc);
     return rc;
 }

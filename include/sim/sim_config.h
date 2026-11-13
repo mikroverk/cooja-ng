@@ -33,6 +33,7 @@
 #define MAX_FAIL_PATTERNS 8
 #define MAX_TEST_ACTIONS 64
 #define MAX_TEST_VALIDATORS 8
+#define MAX_TEST_METRICS 8
 
 typedef struct {
     char pattern[256];
@@ -54,6 +55,23 @@ typedef struct {
     int  min_count;    /* minimum matches required at end of test */
     int  node;         /* -1 = any */
 } sim_test_validator_t;
+
+/* A log-convention metric (agent-sim M4): computed over console lines by the
+ * metrics service and written to a run directory's result.json.  Patterns
+ * are POSIX extended regexes; capture group 1 is the sequence number, group 2
+ * (optional) the source string a receiver prints.  `identity` is matched
+ * against every node's own lines; a source string that ends with one of a
+ * node's identity captures names that node (Contiki-NG prints its link-local
+ * address at boot and global addresses share the interface identifier). */
+typedef struct {
+    char name[32];          /* key under result.json "metrics" */
+    char kind[16];          /* "sequence" | "latency" */
+    int  node;              /* receiving node, -1 = any (reported per node) */
+    char pattern[256];      /* receive line */
+    int  send_node;         /* latency: sending node, -1 = any */
+    char send_pattern[256]; /* latency: send line, group 1 = sequence */
+    char identity[256];     /* "" = the Contiki-NG default */
+} sim_test_metric_t;
 
 typedef struct {
     test_action_type_t type;
@@ -84,6 +102,10 @@ typedef struct {
     /* end-of-test validators: pattern counters checked at timeout */
     int validator_count;
     sim_test_validator_t validators[MAX_TEST_VALIDATORS];
+
+    /* log-convention metrics for result.json (--run-dir) */
+    int metric_count;
+    sim_test_metric_t metrics[MAX_TEST_METRICS];
 } sim_test_config_t;
 
 /* One off-SoC SPI chip on a node ("peripherals" list entry).  Today only

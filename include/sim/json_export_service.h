@@ -67,11 +67,11 @@ void json_export_action(json_export_service_t *svc, int64_t t_ns, int node,
 /* Flush and close.  Safe to call twice. */
 void json_export_close(json_export_service_t *svc);
 
-/* Write the `metrics` object of result.json (the value of the key, not the
- * key): time in state per node from the transition stream, closed at
- * `end_ns`, with the duty cycle derived from it and the end-of-run CPU totals
- * as the cross-check.  run_dir_finish() calls it through run_dir_t.write_metrics. */
-void json_export_write_metrics(void *svc, FILE *out, int64_t end_ns);
+/* A result.json metrics writer (run_dir_add_metrics_writer): the members for
+ * time in state per node from the transition stream, closed at `end_ns`, the
+ * duty cycle derived from it and the end-of-run CPU totals as the cross-check.
+ * No braces; returns how many members it wrote. */
+int json_export_write_metrics(void *svc, FILE *out, int64_t end_ns);
 
 /* Append `s` to `out` as the body of a JSON string (no quotes): escapes
  * control bytes, and bytes >= 0x80 as \u00XX so the file is valid UTF-8

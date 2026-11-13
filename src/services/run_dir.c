@@ -280,12 +280,24 @@ int run_dir_finish(run_dir_t *rd, int exit_code, double wall_now_ms) {
         fputs(" }", f);
     }
     fputs(rd->condition_count ? "\n  ],\n" : "],\n", f);
-    if (rd->write_metrics) {
-        fputs("  \"metrics\": ", f);
-        rd->write_metrics(rd->metrics_user, f, rd->simulation_time_ns);
-        fputs(",\n", f);
-    } else {
-        fputs("  \"metrics\": {},\n", f);
+    {
+        /* Each writer into its own buffer, so an empty one adds no comma. */
+        fputs("  \"metrics\": {", f);
+        int written = 0;
+        for (int w = 0; w < rd->metrics_writer_count; w++) {
+            char *buf = NULL; size_t len = 0;
+            FILE *m = open_memstream(&buf, &len);
+            if (!m) continue;
+            int n = rd->write_metrics[w](rd->metrics_user[w], m, rd->simulation_time_ns);
+            fclose(m);
+            if (n > 0 && len > 0) {
+                if (written) fputs(",", f);
+                fwrite(buf, 1, len, f);
+                written += n;
+            }
+            free(buf);
+        }
+        fputs(written ? "\n  },\n" : "},\n", f);
     }
     if (rd->t_regressions > 0)
         fprintf(f, "  \"event_time_regressions\": %" PRId64 ",\n", rd->t_regressions);

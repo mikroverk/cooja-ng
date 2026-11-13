@@ -128,3 +128,47 @@ What the run directory adds on top of those streams:
   node's previous one was tried and withdrawn: it moved cpu and radio changes by milliseconds
   onto late log stamps.  The time-in-state sums use the unraised stamps.
 - `capabilities --json` lists the `cpu` observation and the three metrics.
+
+## M4 — metrics and seeds
+
+**Log-convention metrics.**  The upstream Contiki-NG Cooja scripts judge RPL by counting the
+application's "Data received" lines and their sequence numbers; `test.metrics` in a scenario
+says which lines and which captures, and the metrics service (`src/services/metrics_service.c`)
+computes them into `result.json` on every `--run-dir` run:
+
+```yaml
+test:
+  metrics:
+    - { name: app_delivery, kind: sequence, node: 1,
+        pattern: "Received request 'hello ([0-9]+)' from ([^ ]+)" }
+    - { name: app_latency, kind: latency, node: 1,
+        pattern: "Received request 'hello ([0-9]+)' from ([^ ]+)",
+        send: { pattern: "Sending request ([0-9]+) to" } }
+```
+
+Patterns are POSIX extended regexes over console lines; group 1 is the sequence number, group 2
+(optional) the source the receiver printed.  `kind: sequence` counts the way the upstream
+scripts do, per receiver and per source: `received`, `lost` (a number above the last seen plus
+one adds the gap), `last_gap_seq` (the number at which the last gap was seen), `max_seq`,
+`reordered` (a number at or below the last seen), and `pdr = received/(received+lost)` — so a
+loss after the last delivery is invisible, exactly as upstream.  `kind: latency` pairs a receive
+line with the sender's most recent unmatched send line of the same number and reports
+`matched`, `sent`, `pdr = matched/sent`, `min`, `p50`, `p95`, `max`, `mean` and `samples` per
+(receiver, sender), plus `unmatched_receives` and `ambiguous_receives`; the times are console
+line completion times.  A source string is mapped to a node by the `identity` regex over each
+node's own lines — the default captures the interface identifier of the link-local address
+Contiki-NG prints at boot, which every address of that node ends with.  A metric with a regex
+that does not compile is a `configuration_error` (exit 2) before the run starts.  The chain
+scenario `configs/chain-4node-sky.yaml` carries both metrics; on the recorded run every client
+delivers with `pdr` 1.0 and the median request latency grows with the hop count (53, 63 and
+89 ms for one, two and three hops).
+
+**Seeds.**  `--seeds 1,2,3` or `--seeds 1-5` with `--run-dir DIR` runs the scenario once per
+seed, each in its own process with `--seed N --run-dir DIR/seed-N` (its console in
+`console.log` there), and writes `DIR/aggregate.json`: the per-seed verdicts, termination
+reasons and exit codes, a verdict that is `pass` only when every seed passed and an exit code
+that is the first failing seed's, and every metric all seeds reported with each numeric leaf of
+its value aggregated to `mean`, `min`, `max` and `per_seed`.  A failed seed is never averaged
+away: it is in `seeds`, in the verdict and in the exit code.  A directory that already holds an
+`aggregate.json` is refused without `--overwrite`.  `tools/check-agent-evidence.sh` covers the
+pass and fail aggregates.

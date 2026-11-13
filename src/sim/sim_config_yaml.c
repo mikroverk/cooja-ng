@@ -341,6 +341,7 @@ struct schema { const char *name; const field_t *fields; };
 
 static const schema_t medium_schema, node_v1_schema, node_v2_schema,
     mote_type_schema, test_schema, step_schema, validator_schema,
+    metric_schema, metric_send_schema,
     action_schema, serial_schema, build_schema, root_v1_schema, root_v2_schema,
     peripheral_schema, energest_schema;
 
@@ -381,6 +382,13 @@ static const field_t step_fields[] = {
 static const field_t validator_fields[] = {
     {"pattern", 's', 0}, {"min_count", 'n', 0}, {"node", 'n', 0}, {0, 0, 0}
 };
+static const field_t metric_send_fields[] = {
+    {"pattern", 's', 0}, {"node", 'n', 0}, {0, 0, 0}
+};
+static const field_t metric_fields[] = {
+    {"name", 's', 0}, {"kind", 's', 0}, {"node", 'n', 0}, {"pattern", 's', 0},
+    {"identity", 's', 0}, {"send", 'o', &metric_send_schema}, {0, 0, 0}
+};
 static const field_t action_fields[] = {
     {"at_ms", 'n', 0}, {"type", 's', 0}, {"node", 'n', 0}, {"x", 'n', 0},
     {"y", 'n', 0}, {"data", 's', 0}, {"mote_type", 'n', 0}, {0, 0, 0}
@@ -388,7 +396,8 @@ static const field_t action_fields[] = {
 static const field_t test_fields[] = {
     {"description", 's', 0}, {"js_script", 's', 0}, {"js_script_inline", 's', 0},
     {"steps", 'a', &step_schema}, {"fail_on", 'S', 0}, {"timeout_is_success", 'b', 0},
-    {"validators", 'a', &validator_schema}, {"actions", 'a', &action_schema}, {0, 0, 0}
+    {"validators", 'a', &validator_schema}, {"metrics", 'a', &metric_schema},
+    {"actions", 'a', &action_schema}, {0, 0, 0}
 };
 /* The energest plugin's options (docs/energest.md).  `currents` maps a
  * board name to {component.state: mA, supply_v: V}; the plugin checks
@@ -426,6 +435,8 @@ static const schema_t node_v2_schema   = {"node", node_v2_fields};
 static const schema_t mote_type_schema = {"mote_type", mote_type_fields};
 static const schema_t step_schema      = {"step", step_fields};
 static const schema_t validator_schema = {"validator", validator_fields};
+static const schema_t metric_schema    = {"metric", metric_fields};
+static const schema_t metric_send_schema = {"send", metric_send_fields};
 static const schema_t action_schema    = {"action", action_fields};
 static const schema_t test_schema      = {"test", test_fields};
 static const schema_t serial_schema    = {"serial_socket", serial_fields};
@@ -951,6 +962,23 @@ int sim_config_write_yaml(const sim_normalized_config_t *cfg, FILE *f,
                 fputs("    - { pattern: ", f); put_str(f, v->pattern);
                 if (v->node >= 0) fprintf(f, ", node: %d", v->node);
                 fprintf(f, ", min_count: %d }\n", v->min_count);
+            }
+        }
+        if (t->metric_count) {
+            fputs("  metrics:\n", f);
+            for (int i = 0; i < t->metric_count; i++) {
+                const sim_test_metric_t *m = &t->metrics[i];
+                fputs("    - { name: ", f); put_str(f, m->name);
+                fputs(", kind: ", f); put_str(f, m->kind);
+                if (m->node >= 0) fprintf(f, ", node: %d", m->node);
+                fputs(", pattern: ", f); put_str(f, m->pattern);
+                if (m->identity[0]) { fputs(", identity: ", f); put_str(f, m->identity); }
+                if (m->send_pattern[0]) {
+                    fputs(", send: { pattern: ", f); put_str(f, m->send_pattern);
+                    if (m->send_node >= 0) fprintf(f, ", node: %d", m->send_node);
+                    fputs(" }", f);
+                }
+                fputs(" }\n", f);
             }
         }
         if (t->action_count) {

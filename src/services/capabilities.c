@@ -87,8 +87,12 @@ int csim_print_capabilities(FILE *out) {
     fputs("  \"metrics\": {\n"
           "    \"radio_time_in_state\": { \"unit\": \"ns\", \"definition\": \"per node, nanoseconds in off/on/tx/rx summed from the run's radio events\" },\n"
           "    \"cpu_time_in_state\": { \"unit\": \"ns\", \"definition\": \"per node, nanoseconds in active/lpm0..lpm4/sleep summed from the run's cpu transitions\" },\n"
-          "    \"radio_duty_cycle\": { \"unit\": \"ratio\", \"definition\": \"per node, (on+tx+rx)/(off+on+tx+rx) from radio_time_in_state\" }\n"
-          "  },\n", out);
+          "    \"radio_duty_cycle\": { \"unit\": \"ratio\", \"definition\": \"per node, (on+tx+rx)/(off+on+tx+rx) from radio_time_in_state\" },\n"
+          "    \"sequence\": { \"unit\": \"count\", \"definition\": \"a scenario metric (test.metrics, kind sequence): per receiving node and source, received/lost/reordered/max_seq/last_gap_seq/pdr from the sequence numbers a regex captures on console lines, counted as the upstream Cooja scripts do; named by the scenario\" },\n"
+          "    \"latency\": { \"unit\": \"ns\", \"definition\": \"a scenario metric (test.metrics, kind latency): per receiving and sending node, send lines paired with receive lines by sequence number; matched/sent/pdr and min/p50/p95/max/mean of receive minus send line time; named by the scenario\" }\n"
+          "  },\n"
+          "  \"seeds\": { \"flag\": \"--seeds 1,2,3 | 1-5\", \"aggregate\": \"aggregate.json\", "
+          "\"definition\": \"one run per seed in its own process and run directory under --run-dir; the aggregate's verdict is pass only when every seed passed, its exit code the first failing seed's, and every numeric metric leaf becomes mean/min/max/per_seed\" },\n", out);
 
     fputs("  \"media\": [", out);
     for (int i = 0; i < reg.media_count; i++)

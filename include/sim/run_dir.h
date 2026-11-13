@@ -71,9 +71,11 @@ typedef struct run_dir {
     run_dir_condition_t conditions[RUN_DIR_MAX_CONDITIONS];
     char   message[512];             /* why a run never started, "" = n/a */
     /* The `metrics` object of result.json is written by whoever accumulated
-     * them (the events exporter); NULL writes `{}`. */
-    void  (*write_metrics)(void *user, FILE *out, int64_t end_ns);
-    void   *metrics_user;
+     * them: each writer emits the members it owns (no braces) and returns how
+     * many it wrote; run_dir_finish joins them.  None registered writes `{}`. */
+    int     metrics_writer_count;
+    int   (*write_metrics[4])(void *user, FILE *out, int64_t end_ns);
+    void   *metrics_user[4];
 } run_dir_t;
 
 /* Create `dir` (parents included) and claim it.  A directory that already
@@ -103,5 +105,15 @@ int run_dir_finish(run_dir_t *rd, int exit_code, double wall_now_ms);
 
 /* JSON string body escaping shared with the exporter. */
 void run_dir_json_string(char *out, int cap, const char *s);
+
+/* Register a result.json metrics writer (at most four). */
+static inline void run_dir_add_metrics_writer(run_dir_t *rd,
+        int (*fn)(void *, FILE *, int64_t), void *user) {
+    if (rd->metrics_writer_count < 4) {
+        rd->write_metrics[rd->metrics_writer_count] = fn;
+        rd->metrics_user[rd->metrics_writer_count] = user;
+        rd->metrics_writer_count++;
+    }
+}
 
 #endif /* SIM_RUN_DIR_H */

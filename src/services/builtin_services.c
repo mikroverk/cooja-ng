@@ -12,6 +12,7 @@
 #include "progress_service.h"     /* progress_service_ops   */
 #include "json_test_service.h"    /* json_test_service_ops  */
 #include "json_export_service.h"  /* json_export_service_ops */
+#include "metrics_service.h"      /* metrics_service_ops    */
 #include "js_test_service.h"      /* js_test_service_ops    */
 #include "gdb_service.h"          /* gdb_service_ops        */
 
@@ -44,6 +45,7 @@ void csim_register_builtin_services(sim_registry_t *r) {
     sim_registry_register_service(r, &progress_service_ops);
     sim_registry_register_service(r, &json_test_service_ops);
     sim_registry_register_service(r, &json_export_service_ops);
+    sim_registry_register_service(r, &metrics_service_ops);
     sim_registry_register_service(r, &js_test_service_ops);
     sim_registry_register_service(r, &gdb_service_ops);
     sim_registry_register_service(r, &energest_service_ops);

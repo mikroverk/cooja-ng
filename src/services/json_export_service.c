@@ -249,7 +249,7 @@ static void json_export_on_event(sim_runtime_t *sim, void *state,
 
 /* Host vtable: init adopts the already-opened exporter, like pcap. */
 /* result.json `metrics`: see json_export_service.h. */
-void json_export_write_metrics(void *state, FILE *out, int64_t end_ns) {
+int json_export_write_metrics(void *state, FILE *out, int64_t end_ns) {
     json_export_service_t *svc = (json_export_service_t *)state;
     if (end_ns < svc->end_ns) end_ns = svc->end_ns;
     /* Close every open dwell at the end of the run (idempotent: a dwell
@@ -263,9 +263,9 @@ void json_export_write_metrics(void *state, FILE *out, int64_t end_ns) {
         if (svc->radio_state[s] >= 0) any_radio = true;
         if (svc->cpu_mode[s] >= 0)    any_cpu = true;
     }
-    if (!any_radio && !any_cpu) { fputs("{}", out); return; }
+    if (!any_radio && !any_cpu) return 0;
     const char *sep = "";
-    fputs("{", out);
+    int members = 0;
     if (any_radio) {
         fprintf(out, "%s\n    \"radio_time_in_state\": {\n"
                 "      \"unit\": \"ns\",\n"
@@ -299,6 +299,7 @@ void json_export_write_metrics(void *state, FILE *out, int64_t end_ns) {
         }
         fputs("\n      }\n    }", out);
         sep = ",";
+        members += 2;
     }
     if (any_cpu) {
         fprintf(out, "%s\n    \"cpu_time_in_state\": {\n"
@@ -336,8 +337,9 @@ void json_export_write_metrics(void *state, FILE *out, int64_t end_ns) {
               "startup delay before the node booted and, on ARM cores, by the slice "
               "overshoot a wind-back at the horizon credits to low power (issue #76), "
               "0.1% on nRF52840 RPL\"\n      }\n    }", out);
+        members += 1;
     }
-    fputs("\n  }", out);
+    return members;
 }
 
 static int json_export_init(sim_runtime_t *sim, const void *cfg, void **state) {
