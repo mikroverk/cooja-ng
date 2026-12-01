@@ -1366,10 +1366,14 @@ static void page_write(void *user, uint32_t addr, uint32_t val) {
  * Lifecycle
  * ============================================================ */
 
-static void soc_reset_state(cc2650_soc_t *soc) {
+/* power_on: the cold reset at power-up.  Any other reset (watchdog,
+ * SYSRESET) leaves the AON domain alone: the RTC keeps counting and
+ * RESETCTL keeps the reset reason, as on silicon. */
+static void soc_reset_state(cc2650_soc_t *soc, bool power_on) {
     for (int i = 0; i < soc->num_pages; i++) {
         cc2650_page_t *p = &soc->pages[i];
-        if (p->regs)
+        if (p->regs && p->kind != P_AON_SYSCTL &&
+            (power_on || p->kind != P_AON_RTC))
             memset(p->regs, 0, p->size);
     }
     memset(soc->gpram, 0, sizeof(soc->gpram));
@@ -1380,15 +1384,11 @@ static void soc_reset_state(cc2650_soc_t *soc) {
     soc->osc.lf_src = 0;
     soc->osc.xosc_hf_ready = false;
     soc->osc.xosc_hf_starting = false;
-    soc->rtc.enabled = false;
-    soc->rtc.zero_ns = 0;
-    soc->rtc.ctl = 0;
-    soc->rtc.evflags = 0;
-    soc->rtc.chctl = 0;
-    soc->rtc.cmp[0] = soc->rtc.cmp[1] = soc->rtc.cmp[2] = 0;
-    soc->rtc.ch2cmpinc = 0;
-    soc->rtc.ch1capt = 0;
-    soc->rtc.subsec_latch = 0;
+    if (power_on) {
+        memset(&soc->rtc, 0, sizeof(soc->rtc));
+    } else {
+        rtc_rearm_all(soc);
+    }
     {
         /* Reset the UART, keeping the console callback wired in. */
         arm_uart_tx_callback cb = soc->uart0.tx_cb;
@@ -1450,13 +1450,13 @@ static void cc2650_soc_init(arm_platform_t *plat) {
     fcfg1_init(soc);
 
     plat->host.cpu = cpu;
-    soc_reset_state(soc);
+    soc_reset_state(soc, true);
 }
 
 static void cc2650_soc_reset(arm_platform_t *plat) {
     cc2650_soc_t *soc = plat->soc;
     if (!soc) return;
-    soc_reset_state(soc);
+    soc_reset_state(soc, false);
 }
 
 static void cc2650_soc_destroy(arm_platform_t *plat) {
