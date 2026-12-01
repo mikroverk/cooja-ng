@@ -889,7 +889,7 @@ static void aon_wuc_write(cc2650_page_t *p, uint32_t off, uint32_t val) {
  *
  * Same register layout as the CC13x2 UART, but the CC26x0 has no
  * end-of-transmission (EOT) interrupt: IMSC/RIS top out at bit 10 (OE).
- * The IMSC write mask is therefore 0x7E2, not the CC13x2's 0xFF2.
+ * The IMSC write mask is therefore 0x7F2, not the CC13x2's 0xFF2.
  * ============================================================ */
 
 #define UART_DR    0x00
@@ -1018,7 +1018,7 @@ static void uart_write(cc2650_soc_t *soc, uint32_t off, uint32_t val) {
     case UART_LCRH:  u->lcrh = val & 0xFFu; break;
     case UART_CTL:   u->ctl = val & 0xFFFFu; break;
     case UART_IFLS:  u->ifls = val & 0x3Fu; break;
-    case UART_IMSC:  u->imsc = val & 0x7E2u; break;   /* CC26x0: no EOT (bit 11) */
+    case UART_IMSC:  u->imsc = val & 0x7F2u; break;   /* CC26x0: no EOT (bit 11) */
     case UART_ICR:   u->ris &= ~val; break;
     case UART_DMACTL: u->dmactl = val & 7u; break;
     }
