@@ -64,32 +64,30 @@ typedef struct {
     int         kind;
 } page_desc_t;
 
-/* inc/hw_memmap.h.  The peripheral region is one plain store for now;
- * individual peripheral windows (UART0, GPIO, AON RTC, PRCM, ...) are
- * split out in Step 6.3. */
+/* inc/hw_memmap.h.  Each peripheral is its own window: a window the model
+ * does not list reads as unmapped (reported under ARM_MMIO_TRACE), which is
+ * what we want for an address the firmware touches that the model has not
+ * implemented. */
 static const page_desc_t page_descs[] = {
     { CC2650_ROM_BASE,     CC2650_ROM_SIZE,   "ROM",     P_ROM,     },
     { CC2650_HAPI_PORT,    0x1000,            "HAPI",    P_HAPI,    },
     { CC2650_GPRAM_BASE,   CC2650_GPRAM_SIZE, "GPRAM",   P_GPRAM,   },
     { CC2650_RFC_RAM_BASE, CC2650_RFC_RAM_SIZE, "RFC_RAM", P_RFC_RAM, },
-    { CC2650_PERIPH_BASE,  CC2650_PERIPH_SIZE, "PERIPH",  P_STORE,   },
-    /* Behavioural peripheral windows, layered over the PERIPH store
-     * (smallest region wins on overlap). */
-    { 0x40001000, 0x1000, "UART0",   P_UART0,   },
-    { 0x40010000, 0x1000, "GPT0",    P_STORE,   },
-    { 0x40011000, 0x1000, "GPT1",    P_STORE,   },
-    { 0x40012000, 0x1000, "GPT2",    P_STORE,   },
-    { 0x40013000, 0x1000, "GPT3",    P_STORE,   },
-    { 0x40080000, 0x1000, "WDT",     P_WDT,     },
-    { 0x40082000, 0x1000, "PRCM",    P_PRCM,    },
-    { 0x40084000, 0x1000, "SMPH",    P_SMPH,    },
-    { 0x40090000, 0x1000, "AON_SYSCTL", P_AON_SYSCTL, },
-    { 0x40091000, 0x1000, "AON_WUC", P_AON_WUC, },
-    { 0x40092000, 0x1000, "AON_RTC", P_AON_RTC, },
-    { 0x400C8000, 0x1000, "AUX_SMPH", P_AUX_SMPH, },
-    { 0x400CA000, 0x1000, "DDI0",    P_DDI0,    },
-    { 0x40022000, 0x1000, "GPIO",    P_GPIO,    },
-    { 0x40081000, 0x1000, "IOC",     P_IOC,     },
+    { 0x40001000, 0x1000, "UART0",       P_UART0, },
+    { 0x40022000, 0x1000, "GPIO",        P_GPIO,  },
+    { 0x40030000, 0x1000, "FLASH",       P_STORE, },
+    { 0x40034000, 0x1000, "VIMS",        P_STORE, },
+    { 0x40080000, 0x1000, "WDT",         P_WDT,   },
+    { 0x40081000, 0x1000, "IOC",         P_IOC,   },
+    { 0x40082000, 0x1000, "PRCM",        P_PRCM,  },
+    { 0x40084000, 0x1000, "SMPH",        P_SMPH,  },
+    { 0x40090000, 0x1000, "AON_SYSCTL",  P_AON_SYSCTL, },
+    { 0x40091000, 0x1000, "AON_WUC",     P_AON_WUC, },
+    { 0x40092000, 0x1000, "AON_RTC",     P_AON_RTC, },
+    { 0x40094000, 0x1000, "AON_IOC",     P_STORE, },
+    { 0x400C6000, 0x1000, "AUX_WUC",     P_STORE, },
+    { 0x400C8000, 0x1000, "AUX_SMPH",    P_AUX_SMPH, },
+    { 0x400CA000, 0x1000, "DDI0",        P_DDI0,  },
     { CC2650_FCFG1_BASE,   CC2650_FCFG1_SIZE, "FCFG1",   P_FCFG1,   },
     { CC2650_CCFG_BASE,    CC2650_CCFG_SIZE,  "CCFG",    P_CCFG,    },
 };
