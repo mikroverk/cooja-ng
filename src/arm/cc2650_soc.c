@@ -56,6 +56,9 @@ enum {
     P_GPIO,
     P_IOC,
     P_AON_SYSCTL,
+    P_AON_IOC,
+    P_FLASH,
+    P_VIMS,
 };
 
 typedef struct {
@@ -75,8 +78,8 @@ static const page_desc_t page_descs[] = {
     { CC2650_RFC_RAM_BASE, CC2650_RFC_RAM_SIZE, "RFC_RAM", P_RFC_RAM, },
     { 0x40001000, 0x1000, "UART0",       P_UART0, },
     { 0x40022000, 0x1000, "GPIO",        P_GPIO,  },
-    { 0x40030000, 0x1000, "FLASH",       P_STORE, },
-    { 0x40034000, 0x1000, "VIMS",        P_STORE, },
+    { 0x40030000, 0x1000, "FLASH",       P_FLASH, },
+    { 0x40034000, 0x1000, "VIMS",        P_VIMS,  },
     { 0x40080000, 0x1000, "WDT",         P_WDT,   },
     { 0x40081000, 0x1000, "IOC",         P_IOC,   },
     { 0x40082000, 0x1000, "PRCM",        P_PRCM,  },
@@ -84,7 +87,7 @@ static const page_desc_t page_descs[] = {
     { 0x40090000, 0x1000, "AON_SYSCTL",  P_AON_SYSCTL, },
     { 0x40091000, 0x1000, "AON_WUC",     P_AON_WUC, },
     { 0x40092000, 0x1000, "AON_RTC",     P_AON_RTC, },
-    { 0x40094000, 0x1000, "AON_IOC",     P_STORE, },
+    { 0x40094000, 0x1000, "AON_IOC",     P_AON_IOC, },
     { 0x400C6000, 0x1000, "AUX_WUC",     P_STORE, },
     { 0x400C8000, 0x1000, "AUX_SMPH",    P_AUX_SMPH, },
     { 0x400CA000, 0x1000, "DDI0",        P_DDI0,  },
@@ -1214,6 +1217,43 @@ static void gpio_write_impl(cc2650_soc_t *soc, uint32_t off, uint32_t val) {
 }
 
 /* ============================================================
+ * FLASH and VIMS (inc/hw_flash.h, inc/hw_vims.h)
+ *
+ * The CC26x0 FLASH and VIMS register offsets match the CC13x2, so the
+ * behaviour ports directly from cc13x2_soc.c. The flash the SoC config
+ * gives the core is 128 KB of 4 KB sectors (32).
+ * ============================================================ */
+#define FLASH_STAT            0x001C
+#define FLASH_FLASH_SIZE      0x002C
+#define FLASH_FSM_STAT        0x2208
+#define FLASH_FCFG_B0_SSIZE0  0x2430
+
+/* FLASH controller: identification and an always-idle state machine.
+ * FLASH_SIZE.SECTORS = the part's 4 KB sectors (32 = 128 KB on the CC2650).
+ * FCFG_B0_SSIZE0 encodes B0_NUM_SECTORS (bits 27:16) and B0_SECT_SIZE in KB
+ * (bits 3:0): 32 sectors of 4 KB = 0x00200004.  driverlib reads only the
+ * sector size (FlashSectorSizeGet). */
+static uint32_t flash_read(cc2650_page_t *p, uint32_t off) {
+    uint32_t a = off & ~3u, v;
+    switch (a) {
+    case FLASH_FLASH_SIZE:     v = soc_flash_size(p->soc) / CC2650_FLASH_SECTOR; break;
+    case FLASH_FCFG_B0_SSIZE0: v = 0x00200004u; break;
+    case FLASH_STAT:           v = 0u; break;       /* not busy */
+    case FLASH_FSM_STAT:       v = 0x4u; break;     /* INV_DAT idle */
+    default:                   v = REG(p, a); break;
+    }
+    return v >> ((off & 3u) * 8u);
+}
+
+/* VIMS STAT mirrors CTL.MODE; mode changes complete at once (STAT bit3
+ * MODE_CHANGING never reads 1). */
+static uint32_t vims_read(cc2650_page_t *p, uint32_t off) {
+    uint32_t a = off & ~3u;
+    if (a == 0x0) return (REG(p, 0x4) & 3u) >> ((off & 3u) * 8u);
+    return REG(p, a) >> ((off & 3u) * 8u);
+}
+
+/* ============================================================
  * IO dispatch
  * ============================================================ */
 
@@ -1265,6 +1305,11 @@ static int page_read_impl(void *user, uint32_t addr) {
         return (int)smph_read(p, off, 8);
     case P_AON_WUC:
         return (int)aon_wuc_read(p, off);
+    case P_FLASH:
+        return (int)flash_read(p, off);
+    case P_VIMS:
+        return (int)vims_read(p, off);
+    case P_AON_IOC:
     case P_HAPI:
     case P_STORE:
     default:
@@ -1365,8 +1410,12 @@ static void soc_reset_state(cc2650_soc_t *soc) {
     soc->wdt.load = 0xFFFFFFFFu;               /* reset value; locked = false */
     /* SetupTrimDevice() takes the cold-reset path when AON_IOC:IOCLATCH.EN
      * and AON_SYSCTL:SLEEPCTL.IO_PAD_SLEEP_DIS are both 1 (driverlib/setup.c). */
+    cc2650_page_t *p;
+    if ((p = find_page(soc, "AON_IOC"))) REG(p, 0x0C) = 1u;   /* IOCLATCH.EN */
     if (soc->pg_aon_sysctl)
         REG(soc->pg_aon_sysctl, AON_SYSCTL_SLEEPCTL) = 1u;
+    /* VIMS: cache mode, as the boot ROM leaves it. */
+    if ((p = find_page(soc, "VIMS"))) REG(p, 0x4) = 1u;
 }
 
 static void cc2650_soc_init(arm_platform_t *plat) {

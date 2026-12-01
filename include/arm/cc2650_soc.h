@@ -26,6 +26,7 @@
 #define CC2650_FCFG1_SIZE       0x400u
 #define CC2650_CCFG_BASE        0x50003000u
 #define CC2650_CCFG_SIZE        0x1000u   /* mirrors the last flash sector */
+#define CC2650_FLASH_SECTOR     0x1000u   /* 4 KB */
 
 /* --- External interrupt numbers (vector - 16; inc/hw_ints.h) --- */
 #define CC2650_IRQ_AON_RTC_COMB   4   /* INT_AON_RTC_COMB = 20 */
