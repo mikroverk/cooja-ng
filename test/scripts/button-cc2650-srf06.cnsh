@@ -16,28 +16,28 @@ button 1 release
 expect 1 "Release event (Key Select)" 50ms
 
 # Key Left (DIO15) through the pin itself.
-wait-until 3s
+wait-until +1s
 gpio 1 P0.15 low
 expect 1 "Press event (Key Left)" 50ms
 gpio 1 P0.15 release
 expect 1 "Release event (Key Left)" 50ms
 
 # Key Right (DIO18).
-wait-until 3s
+wait-until +1s
 gpio 1 P0.18 low
 expect 1 "Press event (Key Right)" 50ms
 gpio 1 P0.18 release
 expect 1 "Release event (Key Right)" 50ms
 
 # Key Up (DIO19).
-wait-until 3s
+wait-until +1s
 gpio 1 P0.19 low
 expect 1 "Press event (Key Up)" 50ms
 gpio 1 P0.19 release
 expect 1 "Release event (Key Up)" 50ms
 
 # Key Down (DIO12).
-wait-until 3s
+wait-until +1s
 gpio 1 P0.12 low
 expect 1 "Press event (Key Down)" 50ms
 gpio 1 P0.12 release
