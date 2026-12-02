@@ -417,7 +417,6 @@ static uint32_t ddi0_read(cc2650_soc_t *soc, uint32_t off) {
 #define PRCM_PDSTAT1RFC   0x19C
 #define PRCM_PDSTAT1CPU   0x1A0
 #define PRCM_PDSTAT1VIMS  0x1A4
-#define PRCM_RFCMODEHWOPT 0x1D4
 
 /* PDCTL0: RFC_ON bit0, SERIAL_ON bit1, PERIPH_ON bit2.
  * PDCTL1: CPU_ON bit1, RFC_ON bit2, VIMS_MODE bit3. */
