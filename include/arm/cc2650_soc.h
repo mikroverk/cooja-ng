@@ -34,7 +34,7 @@
 #define CC2650_IRQ_AON_GPIO_EDGE  0   /* INT_AON_GPIO_EDGE = 16 */
 #define CC2650_IRQ_WDT            14  /* INT_WDT_IRQ = 30 */
 
-/* Number of general-purpose DIOs (FCFG1 IOCONF.GPIO_CNT = 31). */
+/* Number of general-purpose DIOs (SoC has 32 DIOs but 31 GPIOs). */
 #define CC2650_NUM_DIO          31
 
 #define CC2650_UART_WIRE  1024           /* console input in flight, bytes */
