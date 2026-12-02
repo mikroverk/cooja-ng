@@ -249,7 +249,7 @@ void cc2650_soc_set_ieee_addr(cc2650_soc_t *soc, const uint8_t addr[8]) {
 /* Value from cc13x2_soc.c:
  * XOSC_HF start-up: the TRM gives ~200-500 us for the 48 MHz crystal path;
  * TI's Power driver allows for it by polling. 300 us is a mid value.
- * TODO: estimated timing — see plan "Further considerations" */
+ * TODO: estimated timing */
 #define XOSC_HF_STARTUP_NS     300000
 
 static bool osc_switch_pending(cc2650_soc_t *soc);
@@ -714,7 +714,7 @@ static void rtc_ch_cb(void *user, cpu_event_t *ev) {
  * and its ISR treats a wakeup as spurious unless RTC64 / period64 has reached
  * the service tick, which an event on the matching edge fails).
  *
- * TODO: estimated timing — see plan "Further considerations" */
+ * TODO: estimated timing */
 static void rtc_arm_channel(cc2650_soc_t *soc, int ch, bool armed_now) {
     arm_cpu_t *cpu = &soc->plat->cpu;
     cpu_event_t *ev = &soc->rtc.ch_event[ch];
