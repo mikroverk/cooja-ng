@@ -647,8 +647,6 @@ static void wdt_write(cc2650_soc_t *soc, uint32_t off, uint32_t val) {
 #define RTC_CH2CMPINC 0x24
 #define RTC_CH1CAPT  0x28
 #define RTC_SYNC     0x2C
-#define RTC_TIME     0x30
-#define RTC_SYNCLF   0x34
 
 #define RTC_CTL_EN       0x00000001u
 #define RTC_CTL_RESET    0x00000080u
@@ -762,8 +760,6 @@ static uint32_t aon_rtc_read(cc2650_soc_t *soc, uint32_t off) {
     case RTC_CH2CMPINC: v = soc->rtc.ch2cmpinc; break;
     case RTC_CH1CAPT:  v = soc->rtc.ch1capt; break;
     case RTC_SYNC:     v = 0; break;
-    case RTC_TIME:     v = rtc_time1616(rtc_ticks(soc)); break;
-    case RTC_SYNCLF:   v = (uint32_t)(rtc_ticks(soc) & 1u); break;
     }
     return v >> ((off & 3u) * 8u);
 }
