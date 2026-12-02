@@ -5,7 +5,7 @@
  * GPRAM (flash cache / VIMS) 8 KB at 0x11000000, and RF core RAM 4 KB at
  * 0x21000000. csim does not carry TI's ROM: the stand-in mapped there is
  * driverlib built from the SimpleLink SDK sources behind the ROM API tables
- * (tools/cc26x0-rom/), plus the HAPI table.
+ * (tools/ti-simplelink-rom/), plus the HAPI table.
  *
  * Plugs into `arm_platform_t` through `cc2650_soc_ops`.
  */

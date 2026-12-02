@@ -1,11 +1,5 @@
 /*
- * TI CC2650 (CC26x0 family) SoC memory model — see include/arm/cc2650_soc.h.
- *
- * Step 6.1 skeleton: maps the SoC's memory windows (FCFG1, CCFG, GPRAM,
- * RFC RAM) and the peripheral region as plain register stores, and seeds
- * the factory config (FCFG1) from a real CC2650 dump with a per-node MAC
- * overlay.  Behavioural peripherals (UART0, GPIO, AON RTC, PRCM, WDT, the
- * RF core) are added in Step 6.3.
+ * TI CC2650 (CC26x0 family) SoC peripheral bundle — see include/arm/cc2650_soc.h.
  *
  * Register offsets and bit positions are those of the SimpleLink core SDK
  * device headers (source/ti/devices/cc26x0_cc13x0/inc/hw_*.h), which follow

@@ -29,8 +29,8 @@ The CC2650 radio is *on-chip* (2.4 GHz only), so there is no CC2420/CC1200 off-S
   (also aliased at `0x50003000`); factory config FCFG1 @ `0x50001000`
 - **ROM**: 115KB on the chip @ `0x10000000` (BROM). The ROM API tables
   are at `0x10000048` (HAPI) and `0x10000180` (ROM_API_TABLE), as named
-  in `cc26xxware/driverlib/rom.h`. Not yet modelled in csim (Step 6.1
-  skeleton has no ROM page); a stand-in built from driverlib (`tools/ti-simplelink-rom/`).
+  in `cc26xxware/driverlib/rom.h`. csim maps a stand-in built from driverlib
+  (`tools/ti-simplelink-rom/`).
 - **Reuses existing emulator?**: partly. Cortex-M3 same as `cc2538dk`.
   The same SmartRF06 development board.
   Chip architecture and on-chip peripherals similar to CC13x2.
