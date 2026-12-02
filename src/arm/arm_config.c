@@ -130,7 +130,7 @@ const arm_config_t cc13x2x7_config = {
  *     aliased at 0x50003000; FCFG1 @ 0x50001000).
  *   - 20 KB SRAM @ 0x20000000; GPRAM (flash cache / VIMS) 8 KB @
  *     0x11000000; RF core RAM 4 KB @ 0x21000000.
- *   - 34 external interrupts (hw_ints.h NUM_INTERRUPTS).
+ *   - 31 external interrupts (hw_ints.h NUM_INTERRUPTS = 50).
  *
  * The ROM sits at 0x10000000, not at 0, so `rom_size` stays 0: the
  * SoC maps its stand-in ROM as an IO window (cc2650_soc.c), so every
@@ -147,7 +147,7 @@ const arm_config_t cc2650_config = {
     .sram_size        = 20 * 1024,
     .sram_base        = 0x20000000,
     .default_cpu_freq = 48000000,
-    .num_irqs         = 34,
+    .num_irqs         = 31,
     .vtor_default     = 0,           /* vector table at flash base */
     .cpuid            = 0x412FC231,  /* Cortex-M3 r2p1 */
 };
