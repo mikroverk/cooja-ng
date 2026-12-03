@@ -16,6 +16,30 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   takes console input over UART0. The on-chip 802.15.4 2.4 GHz RF core is
   not modelled yet (L5–L6).
 
+### Fixed
+- **A receiver exactly at the UDGM range now receives.**  The medium's
+  neighbour lists, reach test and reception probability counted a node at
+  exactly `tx_range` as in range, but the byte filter for bytes outside a
+  tracked frame (the preamble) used a strict test, so between emulated
+  nodes the preamble never arrived and no frame started.  Two Sky nodes
+  30 m apart with `tx_range: 30` never exchanged a packet; with
+  `tx_range: 30.001` they did.  Every range test in the medium is now
+  inclusive, and a zero range still reaches no one.  Only setups with a
+  pair exactly at the range move: `tools/check-baseline.sh` is identical
+  to main, and of the checked-in configs only `configs/udgm-3node.json`
+  has such a pair (its node 3 now joins the DAG through node 2, as its
+  title says it should).  `configs/test-udgm-boundary-sky.yaml` is the
+  regression test.
+- nRF54L15: TIMER20 raised NVIC line 164 instead of 202 (`TIMER20_IRQn`),
+  so its interrupt handler never ran. The nrf_802154 driver times its ACK
+  wait on TIMER20: a node whose expected ACK did not arrive stayed waiting
+  for it until the next frame, and lost the frames that came meanwhile.
+- CC13x2: switching SCLK_HF back to the RC oscillator now stops the
+  XOSC_HF crystal. It kept running, so the next switch to it completed
+  inside the CTL0 write, before TI's Power driver waited for it; the
+  switch was never committed and the second RF core power-up hung. TSCH
+  stopped after its first beacon.
+
 ## [0.5.0] — 2026-11-12
 
 Cooja-NG's radios take their timing from the datasheets. The CC2538 RF core
