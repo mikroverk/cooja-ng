@@ -30,6 +30,11 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   inside the CTL0 write, before TI's Power driver waited for it; the
   switch was never committed and the second RF core power-up hung. TSCH
   stopped after its first beacon.
+- ARM NVIC: a write to STIR (`0xE000EF00`, the software trigger interrupt
+  register of ARMv7-M and ARMv8-M Mainline) now pends the interrupt it
+  names, as setting its ISPR bit does. The register was ignored, so an
+  interrupt pended through it never ran. In the ARMv8-M Non-secure view it
+  pends only lines `NVIC_ITNS` gives to Non-secure.
 
 ## [0.5.0] — 2026-11-12
 
