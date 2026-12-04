@@ -241,6 +241,19 @@ static void nvic_write(void *user_data, uint32_t addr, uint32_t value) {
         nvic->scan_valid = false;
         return;
     }
+    /* STIR (0xF00, ARMv7-M/ARMv8-M Mainline): writing INTID pends that
+     * interrupt, as a set-pending write of its bit would. */
+    if (offset == 0xF00) {
+        uint32_t irq = value & 0x1FFu;
+        if (irq < NVIC_MAX_IRQ) {
+            int idx = (int)(irq / 32);
+            nvic->ispr[idx] |= (1u << (irq % 32)) & nvic_view_mask(nvic, ns, idx);
+            nvic->scan_valid = false;
+            nvic->has_pending = true;
+            arm_nvic_check_pending(nvic);
+        }
+        return;
+    }
     /* NVIC_IPR — NVIC->IP[] is a byte array; CMSIS NVIC_SetPriority writes it
      * one byte at a time.  Treat an aligned write whose value exceeds a byte as
      * a packed 4-IRQ word; otherwise a single-byte priority write (which the
