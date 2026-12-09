@@ -7,7 +7,23 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
 
 ## [Unreleased]
 
+### Added
+- **A run whose simulated time stops is ended, not left hanging.**  When
+  a node keeps asking to run at the instant it is at, time never moves
+  and the event pump never returns.  The kernel now counts the events in
+  a row at one instant; at `CSIM_SPIN_LIMIT` (default 1,000,000; 0 turns
+  it off) it ends the run, names the node that held time there and
+  exits with 5 (guest failure); `cngsim` says `STALLED`.  The longest
+  run of events at one instant in any checked-in config is under 128
+  (100 nodes waking together), and the count is deterministic: a run
+  stalls at the same event every time.
+
 ### Fixed
+- **`--wall-timeout` and Ctrl-C now end a run whose simulated time has
+  stopped.**  Both were checked only between calls into the event pump,
+  and a pump call that never reaches its horizon never came back to
+  them; a stalled native mote ran on past `--wall-timeout` until it was
+  killed.  The pump now asks between events (every 4096).
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at
   exactly `tx_range` as in range, but the byte filter for bytes outside a

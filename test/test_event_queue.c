@@ -8,8 +8,14 @@
  * simulation does is ordered by this queue, so its pop sequence must be a
  * pure function of the keys — the differential test at the end checks the
  * heap against a sorted-array reference over a long random op sequence.
+ *
+ * The pump's two guards close the suite: the same-instant guard (time
+ * stopped at one instant ends the run, deterministically, at the limit)
+ * and the interrupt poll (the pump returns between events, leaving the
+ * queue and the clock as they were).
  */
 #include "sim_event_queue.h"
+#include "sim_runtime.h"
 
 #include <stdio.h>
 #include <stdint.h>
@@ -449,6 +455,111 @@ static void test_differential(void) {
  * Entry
  * ==================================================================== */
 
+/* ====================================================================
+ * Pump guards: same-instant limit, interrupt poll
+ * ==================================================================== */
+
+static sim_runtime_t rt;
+static uint64_t dispatched;
+static uint64_t burst;        /* events per instant before time moves on */
+static int polls, polls_until_true;
+
+static void pump_reset(uint64_t limit) {
+    sim_runtime_init(&rt);
+    sim_eq_init(&rt.event_queue);
+    sim_runtime_set_spin_limit(&rt, limit);
+    dispatched = 0;
+    polls = 0;
+}
+
+/* A node that always asks to run again at the instant it is at. */
+static void spin_dispatch(void *user, const sim_event_t *ev) {
+    (void)user;
+    dispatched++;
+    sim_schedule_mote_wakeup(&rt, ev->node_idx, rt.now_ns);
+}
+
+/* One that runs `burst` times at each instant, then 1 ns later. */
+static void burst_dispatch(void *user, const sim_event_t *ev) {
+    (void)user;
+    dispatched++;
+    int64_t t = rt.now_ns + (dispatched % burst == 0 ? 1 : 0);
+    sim_schedule_mote_wakeup(&rt, ev->node_idx, t);
+}
+
+static bool poll_after(void *user) {
+    (void)user;
+    return ++polls >= polls_until_true;
+}
+
+static void test_spin_guard_stops_at_limit(void) {
+    pump_reset(1000);
+    sim_schedule_mote_wakeup(&rt, 2, 50);
+    sim_runtime_run_until(&rt, 100, spin_dispatch, NULL);
+    ASSERT(sim_runtime_stalled(&rt), "time stopped at one instant: stalled");
+    ASSERT(sim_runtime_stop_requested(&rt), "a stall stops the run");
+    ASSERT_EQ(dispatched, 1000, "exactly the limit dispatched, not one more");
+    ASSERT_EQ(rt.now_ns, 50, "the clock stays at the stalled instant");
+    ASSERT_EQ(rt.stall_event.node_idx, 2, "the stall names the node");
+    ASSERT_EQ(rt.stall_event.kind, SIM_EV_NODE_WAKEUP, "and the event kind");
+    ASSERT_EQ(sim_eq_peek_time(&rt.event_queue), 50,
+              "the event it would have popped is still queued");
+}
+
+static void test_spin_guard_allows_limit_per_instant(void) {
+    /* `limit` events at every instant, time moving on after each burst:
+     * the count starts again at each instant, so this never stalls. */
+    pump_reset(1000);
+    burst = 1000;
+    sim_schedule_mote_wakeup(&rt, 0, 0);
+    sim_runtime_run_until(&rt, 4, burst_dispatch, NULL);
+    ASSERT(!sim_runtime_stalled(&rt), "limit events per instant: no stall");
+    ASSERT_EQ(dispatched, 5000, "five instants of 1000 events each");
+    ASSERT_EQ(sim_eq_peek_time(&rt.event_queue), 5, "next instant pending");
+
+    /* One more than the limit at an instant stalls. */
+    pump_reset(1000);
+    burst = 1001;
+    sim_schedule_mote_wakeup(&rt, 0, 0);
+    sim_runtime_run_until(&rt, 4, burst_dispatch, NULL);
+    ASSERT(sim_runtime_stalled(&rt), "limit + 1 events at an instant stalls");
+    ASSERT_EQ(dispatched, 1000, "stopped before the event over the limit");
+}
+
+static void test_spin_guard_off(void) {
+    /* Limit 0 turns the guard off; the interrupt poll is then the only
+     * way out of the spin, and it leaves the run as it was. */
+    pump_reset(0);
+    polls_until_true = 3;
+    sim_runtime_set_interrupt_poll(&rt, poll_after, NULL);
+    sim_schedule_mote_wakeup(&rt, 1, 7);
+    sim_runtime_run_until(&rt, 100, spin_dispatch, NULL);
+    ASSERT(!sim_runtime_stalled(&rt), "guard off: no stall");
+    ASSERT(!sim_runtime_stop_requested(&rt), "an interrupt is not a stop");
+    ASSERT_EQ(polls, 3, "polled until it said yes");
+    ASSERT_EQ(dispatched, 3 * SIM_RUNTIME_INTERRUPT_EVERY - 1,
+              "polled every SIM_RUNTIME_INTERRUPT_EVERY events, between events");
+    ASSERT_EQ(sim_eq_peek_time(&rt.event_queue), 7,
+              "the queue is left as it was");
+}
+
+static void test_spin_count_survives_interrupt(void) {
+    /* An interrupted pump call and the next one count the same instant
+     * together: where a run stalls does not depend on how often it was
+     * interrupted. */
+    pump_reset(10000);
+    polls_until_true = 1;
+    sim_runtime_set_interrupt_poll(&rt, poll_after, NULL);
+    sim_schedule_mote_wakeup(&rt, 3, 9);
+    sim_runtime_run_until(&rt, 100, spin_dispatch, NULL);
+    ASSERT(!sim_runtime_stalled(&rt), "first call interrupted before the limit");
+    ASSERT_EQ(dispatched, SIM_RUNTIME_INTERRUPT_EVERY - 1, "interrupted early");
+    sim_runtime_set_interrupt_poll(&rt, NULL, NULL);
+    sim_runtime_run_until(&rt, 100, spin_dispatch, NULL);
+    ASSERT(sim_runtime_stalled(&rt), "second call stalls");
+    ASSERT_EQ(dispatched, 10000, "at the same total as without the interrupt");
+}
+
 int run_event_queue_tests(int verbose) {
     (void)verbose;
     printf("=== sim_event_queue_t Unit Tests ===\n");
@@ -464,6 +575,10 @@ int run_event_queue_tests(int verbose) {
     test_remove_node();
     test_stale_index_self_heals();
     test_differential();
+    test_spin_guard_stops_at_limit();
+    test_spin_guard_allows_limit_per_instant();
+    test_spin_guard_off();
+    test_spin_count_survives_interrupt();
 
     printf("  %d passed, %d failed\n", passed, failed);
     return failed;

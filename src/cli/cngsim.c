@@ -720,7 +720,8 @@ static void stdout_line(int out, char *line) {
     } else if (strncmp(t, "Speed ratio:", 12) == 0) {
         if (sscanf(t, "Speed ratio: %lfx", &F.speed) == 1) F.have_speed = 1;
     } else if (strncmp(t, "Paused at the end", 17) == 0 || strncmp(t, "Checks ", 7) == 0 ||
-               strncmp(t, "--wall-timeout", 14) == 0 || strstr(t, "rror") ||
+               strncmp(t, "--wall-timeout", 14) == 0 ||
+               strncmp(t, "Run ended:", 10) == 0 || strstr(t, "rror") ||
                strstr(t, "arning")) {
         out_fmt(out, "%s\n", t);
         return;
@@ -1213,13 +1214,17 @@ static int cmd_run(int argc, char **argv) {
      * code for a cancellation through the protocol.) */
     int interrupted = csim_cli_stop && !csim_cli_run_complete;
     if (interrupted) rc = EXIT_INTERRUPTED;
+    /* 5: time stopped at one instant; the runner's "Run ended:" line said
+     * where and which node, and the unfinished checks are not the story. */
     const char *word = interrupted ? "INTERRUPTED"
+                     : rc == 5 ? "STALLED"
                      : F.verdict[0] ? F.verdict
                      : rc == 0 ? "DONE" : rc == 1 ? "FAILED"
                      : rc == 6 ? "WALL TIMEOUT" : rc == 7 ? "CANCELLED" : "ERROR";
     char summary[512];
     int n = snprintf(summary, sizeof(summary), "%s", word);
-    if (!interrupted && F.verdict[0] && strcmp(F.verdict, "FAILED") == 0 && F.fail_reason[0])
+    if (!interrupted && rc != 5 && F.verdict[0] && strcmp(F.verdict, "FAILED") == 0 &&
+        F.fail_reason[0])
         n += snprintf(summary + n, sizeof(summary) - (size_t)n, ": %s", F.fail_reason);
     /* How far the simulation got (the runner's "Simulated time" line is the
      * requested duration), and the wall time it ran, not the time it sat
@@ -2197,7 +2202,8 @@ static void help(FILE *f) {
         "  cngsim help [command] | --version\n"
         "\n"
         "Start with:  cngsim examples   then   cngsim run <example> --ui\n"
-        "Exit codes:  0 pass, 1 a check failed, 2 bad input, 6 wall-clock timeout,\n"
+        "Exit codes:  0 pass, 1 a check failed, 2 bad input, 5 simulated time stopped\n"
+        "             (a node kept it at one instant), 6 wall-clock timeout,\n"
         "             7 cancelled (through the protocol), 130 interrupted (Ctrl-C)\n"
         "Guide:       docs/quick-start.md\n", CSIM_VERSION);
 }

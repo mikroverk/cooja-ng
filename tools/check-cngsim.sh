@@ -12,6 +12,9 @@
 #      unknown example, an image with no board, a duration without a unit,
 #      checks that name a node the setup does not have.
 #   5. Ctrl-C ends a run with exit 130 and INTERRUPTED, not a failed check.
+#      Simulated time stopped at one instant ends it with exit 5 and STALLED,
+#      the node named, at the same point every run (CSIM_SPIN_LIMIT=1 makes
+#      the first instant with two events count as one).
 #   6. The README's platform table matches the board registry: every board
 #      `cngsim boards` lists has a row, and every extension a row names loads.
 #   7. Zephyr, RIOT and older Zephyr board names load as their board, a near
@@ -609,6 +612,23 @@ if [ "$rc" = 130 ] && grep -q '^INTERRUPTED' "$WORK/intv.out"; then
 else
     bad "-v Ctrl-C: exit $rc, '$(tail -1 "$WORK/intv.out")'"
 fi
+
+echo "== Simulated time stopped at one instant: a stall, not a failed check"
+CSIM_SPIN_LIMIT=1 "$CNGSIM" run rpl-udp-sky --duration 30s > "$WORK/stall1.out" 2>&1; rc=$?
+CSIM_SPIN_LIMIT=1 "$CNGSIM" run rpl-udp-sky --duration 30s > "$WORK/stall2.out" 2>&1
+if [ "$rc" = 5 ] && grep -q '^STALLED' "$WORK/stall1.out" &&
+   grep -q '^Run ended: simulated time stopped at .*: node [0-9]* kept it there' "$WORK/stall1.out"; then
+    ok "exit 5: $(grep '^Run ended' "$WORK/stall1.out")"
+else
+    bad "stall: exit $rc, '$(tail -1 "$WORK/stall1.out")'"
+fi
+if [ "$(grep '^Run ended' "$WORK/stall1.out")" = "$(grep '^Run ended' "$WORK/stall2.out")" ]; then
+    ok "the same stall point on a second run"
+else
+    bad "stall point differs: $(grep '^Run ended' "$WORK/stall2.out")"
+fi
+CSIM_SPIN_LIMIT=1 "$RUNNER" test "$ROOT/examples/rpl-udp-sky.yaml" -q > "$WORK/stall3.out" 2>&1; rc=$?
+if [ "$rc" = 5 ]; then ok "test_runner: exit 5"; else bad "test_runner stall: exit $rc"; fi
 
 echo "== README platform table vs cngsim boards"
 "$CNGSIM" boards > "$WORK/boards.out" 2>&1

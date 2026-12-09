@@ -148,6 +148,24 @@ typedef struct sim_runtime {
      * default — means csim owns its own clock and nothing below changes. */
     const sim_clock_source_t *clock_source;
 
+    /* Same-instant guard (see sim_runtime_set_spin_limit).  Simulated time
+     * moves only when the pump pops an event later than the last one; a
+     * node that keeps asking to run at the instant it is at stops it for
+     * good, and the pump would never return.  spin_count counts the events
+     * popped in a row at spin_time_ns, across pump calls; at spin_limit
+     * (0 = off) the pump records the stall below and stops the run. */
+    uint64_t           spin_limit;
+    uint64_t           spin_count;
+    int64_t            spin_time_ns;
+    bool               stalled;       /* the guard ended the run          */
+    sim_event_t        stall_event;   /* the event it would have popped   */
+
+    /* Optional interrupt poll (see sim_runtime_set_interrupt_poll), asked
+     * every SIM_RUNTIME_INTERRUPT_EVERY events inside the pump. */
+    bool             (*interrupt_poll)(void *user);
+    void              *interrupt_user;
+    uint32_t           interrupt_countdown;
+
     /* Plugin UI panels (v3 csim_ui_ops): a small id→latest-JSON table a plugin
      * fills via sim_runtime_ui_publish_panel(); the websocket UI service
      * broadcasts them as a {"type":"panels"} frame.  Empty unless a plugin
@@ -406,7 +424,9 @@ void sim_runtime_emit(sim_runtime_t *sim, const sim_observer_event_t *ev);
  * unchanged if no event was due) — the caller advances it to its outer
  * horizon as before.  Honors sim_runtime_request_stop(): the pump
  * returns early and run_state stays SIM_RUN_STOP_REQUESTED so the
- * caller can break its outer loop.
+ * caller can break its outer loop.  It also returns early when the
+ * same-instant guard trips (a stop, with sim_runtime_stalled() true) and
+ * when the interrupt poll says so (run_state unchanged).
  * ============================================================ */
 
 typedef void (*sim_event_dispatch_fn)(void *user, const sim_event_t *ev);
@@ -423,6 +443,31 @@ void sim_runtime_request_stop(sim_runtime_t *sim);
  * not own it; it must outlive the run. */
 void sim_runtime_set_clock_source(sim_runtime_t *sim,
                                   const sim_clock_source_t *cs);
+
+/* The same-instant guard.  The default, SIM_RUNTIME_SPIN_LIMIT_DEFAULT, is
+ * set by sim_runtime_init and can be overridden with the CSIM_SPIN_LIMIT
+ * environment variable (0 turns the guard off).  When `limit` events in a
+ * row are due at one instant, the pump does not pop the next one: it sets
+ * `stalled`, records that event in `stall_event`, prints one line on
+ * stderr and requests a stop.  The count is a pure function of the event
+ * sequence, so where a run stalls is deterministic.  Legitimate bursts at
+ * one instant are a few events per node; the default is far above them. */
+#define SIM_RUNTIME_SPIN_LIMIT_DEFAULT 1000000ULL
+void sim_runtime_set_spin_limit(sim_runtime_t *sim, uint64_t limit);
+
+static inline bool sim_runtime_stalled(const sim_runtime_t *sim) {
+    return sim->stalled;
+}
+
+/* An interrupt poll the pump calls every SIM_RUNTIME_INTERRUPT_EVERY events
+ * (NULL clears it).  When it returns true the pump returns at once, before
+ * its horizon and without changing run_state, so the caller's loop gets to
+ * act on whatever the poll looked at (a wall-clock deadline, a Ctrl-C).  It
+ * must not touch the simulation: it only decides whether the pump returns,
+ * which cannot change what a run computes. */
+#define SIM_RUNTIME_INTERRUPT_EVERY 4096u
+void sim_runtime_set_interrupt_poll(sim_runtime_t *sim,
+                                    bool (*poll)(void *user), void *user);
 
 static inline bool sim_runtime_stop_requested(const sim_runtime_t *sim) {
     return sim->run_state == SIM_RUN_STOP_REQUESTED;
