@@ -3668,6 +3668,24 @@ the same patch.
   predicate rather than restate the comparison, so the two cannot drift
   apart again.  `configs/test-udgm-boundary-sky.yaml` holds the boundary.
 
+- **A native mote's late rtimer runs at the current time; it never stops
+  or reverses time.**  The cooja platform runs its rtimer only when the
+  expiration equals the current tick count exactly, from a thread resumed
+  at every tick.  After a tick, `native_rtimer_wakeup_after_tick` moves an
+  overdue expiration up to the current tick count and wakes the mote now
+  (what contiki-ng#3353 does inside the firmware), and does not wake the
+  mote again at the same instant for an rtimer that was due at the start
+  of the tick and still is: the firmware passed it up (a busy-wait in an
+  rtimer callback), and repeating the tick at an instant where time cannot
+  move would repeat it forever.  The overdue rewrite happens after the
+  tick, never before it, or the tick in which a busy-waiting callback
+  returns would look like one that passed the rtimer up and the rtimer
+  would wait for a later wakeup.  Do not answer a late rtimer by waking the
+  mote at its expiration time (time would go back) or a fixed step later
+  (the equality never holds and the rtimer is lost), and do not stop the
+  run on it: images built before #3353 hit it.
+  `tools/check-native-rtimer.sh` holds all three cases.
+
 ## Doc Status
 
 This plan intentionally documents architecture direction before implementation.
