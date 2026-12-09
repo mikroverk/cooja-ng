@@ -209,9 +209,14 @@ python3 tools/check-acks.py line.pcap --min-gap-us 190 --first-try 2:3
 # --script FILE runs a command script with blocking expect/sleep/wait-until and
 # a pass/fail verdict, so one shell firmware serves many tests. The exit code
 # says WHAT failed (agent-sim-protocol's table): 0 pass, 1 assertion, 2 invalid
-# request, 6 wall timeout, 7 cancelled. --wall-timeout <dur> bounds a run in
+# request, 5 guest failure (any run: simulated time stopped at one instant, see
+# below), 6 wall timeout, 7 cancelled. --wall-timeout <dur> bounds a run in
 # wall-clock time (exit 6) without touching the simulation; a bare number is
 # SECONDS for this one flag (like timeout(1); 500ms / 2m also accepted).
+# The kernel ends a run whose time stops at one instant: CSIM_SPIN_LIMIT
+# (default 1000000, 0 = off) events in a row at one time is a stall, reported
+# with the node that held time there (exit 5).  The pump also polls the wall
+# clock and Ctrl-C between events, so neither waits for a slice to end.
 ./build/test_runner test configs/shell-nrf54l15-dk.yaml --shell
 ./build/test_runner test configs/shell-nrf54l15-dk.yaml --script test/scripts/shell-nrf54l15.cnsh
 ./build/test_runner test configs/shell-nrf54l15-dk.yaml --script test/scripts/shell-nrf54l15-cmd.cnsh  # `cmd`: send a
