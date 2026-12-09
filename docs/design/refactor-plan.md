@@ -3668,6 +3668,21 @@ the same patch.
   predicate rather than restate the comparison, so the two cannot drift
   apart again.  `configs/test-udgm-boundary-sky.yaml` holds the boundary.
 
+- **Simulated time stopping at one instant ends the run; the pump never
+  spins forever.**  `sim_runtime_run_until` counts the events popped in a
+  row at one time, across pump calls, and at `spin_limit` (default
+  1,000,000, `CSIM_SPIN_LIMIT`, 0 = off) leaves the next one queued, sets
+  `stalled` and stops the run; the runner reports the node and exits 5.
+  The count depends only on the event sequence, so the stall point is
+  deterministic.  It is a backstop that turns a hang into a diagnosis,
+  not a scheduling policy: never lower the limit to make a workload pass,
+  and fix the model that holds time (a mote that reschedules itself at
+  the current time for something it cannot do now) rather than raising
+  it.  Separately, an optional interrupt poll is asked every 4096 events,
+  between events, so the runner's `--wall-timeout` and Ctrl-C reach a
+  pump call that does not return; it only decides when the pump returns
+  and must never touch the simulation.
+
 ## Doc Status
 
 This plan intentionally documents architecture direction before implementation.

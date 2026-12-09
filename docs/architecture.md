@@ -240,7 +240,7 @@ model.
 | `MSPSIM_JIT_THRESHOLD` | `100` | Executions of a basic block before the MSP430 JIT compiles it |
 | `MSPSIM_JIT_INBLOCK_CHECKS` | `1` | IRQ/event checks inside MSP430 JIT blocks (needed for tight timer loops; `0` for maximum throughput) |
 | `CSIM_TRACE_TSCH_ACK` | unset | CC2420 ACK timing trace for TSCH debugging |
-| `CSIM_TRACE_EVENT_SPIN` | unset | Warn about same-time event spin loops in the kernel |
+| `CSIM_SPIN_LIMIT` | 1000000 | Events in a row at one simulated instant before the kernel ends the run as stalled (exit 5); 0 turns the guard off |
 | `NRF54L_RADIO_TRACE` | unset | nRF54L15 RADIO state/event/INTENSET trace; `NRF54L_RADIO_NODE=<cpu-tag>` filters it |
 | `CONTIKI_DIR` | `../contiki-ng` | The Contiki-NG checkout `make cooja-tests` and `tools/build-test-firmware.sh` use |
 

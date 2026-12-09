@@ -21,6 +21,21 @@ void sim_runtime_init(sim_runtime_t *sim) {
     /* Milestone 31: -1 = the service host's fan-out observer is not yet
      * subscribed (0 is a valid observer slot, so memset-0 won't do). */
     sim->service_observer_handle = -1;
+    /* Same-instant guard: on by default, CSIM_SPIN_LIMIT overrides (0 =
+     * off).  A value that is not a whole number keeps the default. */
+    sim->spin_limit = SIM_RUNTIME_SPIN_LIMIT_DEFAULT;
+    sim->spin_time_ns = INT64_MIN;
+    const char *limit = getenv("CSIM_SPIN_LIMIT");
+    if (limit && *limit) {
+        char *end = NULL;
+        unsigned long long v = strtoull(limit, &end, 10);
+        if (end && *end == '\0' && limit[0] != '-')
+            sim->spin_limit = v;
+        else
+            fprintf(stderr, "WARNING: CSIM_SPIN_LIMIT=%s is not a whole "
+                    "number; keeping %llu\n", limit,
+                    (unsigned long long)SIM_RUNTIME_SPIN_LIMIT_DEFAULT);
+    }
     /* sim->event_queue and sim->radio_medium left zeroed; the runner
      * still calls sim_eq_init() and radio_medium_init() on them via the
      * aliases declared in test/test_mixed_multinode.c. */
@@ -328,24 +343,57 @@ void sim_runtime_request_stop(sim_runtime_t *sim) {
     sim->run_state = SIM_RUN_STOP_REQUESTED;
 }
 
-/* Same-time event-spin diagnostics (CSIM_TRACE_EVENT_SPIN=1): warn when
- * the pump dispatches a very large number of events at one sim instant —
- * the signature of a scheduling loop that never advances time. */
-static int trace_event_spin = -1;
+void sim_runtime_set_spin_limit(sim_runtime_t *sim, uint64_t limit) {
+    if (!sim) return;
+    sim->spin_limit = limit;
+}
 
-static bool trace_event_spin_enabled(void) {
-    if (trace_event_spin < 0) {
-        const char *env = getenv("CSIM_TRACE_EVENT_SPIN");
-        trace_event_spin = (env && env[0] && strcmp(env, "0") != 0) ? 1 : 0;
+void sim_runtime_set_interrupt_poll(sim_runtime_t *sim,
+                                    bool (*poll)(void *user), void *user) {
+    if (!sim) return;
+    sim->interrupt_poll = poll;
+    sim->interrupt_user = user;
+    sim->interrupt_countdown = SIM_RUNTIME_INTERRUPT_EVERY;
+}
+
+static const char *event_kind_name(int kind) {
+    switch (kind) {
+    case SIM_EV_NODE_WAKEUP: return "wakeup";
+    case SIM_EV_RX_BYTE:     return "radio byte";
+    case SIM_EV_TEST_ACTION: return "test action";
+    case SIM_EV_RADIO_TIMER: return "radio timer";
+    default:                 return "event";
     }
-    return trace_event_spin != 0;
+}
+
+/* The same-instant guard tripped: record the event that would have been
+ * popped next, say so once, and stop the run. */
+static void stall(sim_runtime_t *sim) {
+    sim_event_t ev = sim_eq_peek(&sim->event_queue);
+    sim->stalled = true;
+    sim->stall_event = ev;
+    fflush(stdout);
+    if (ev.node_idx >= 0)
+        fprintf(stderr,
+                "ERROR: simulated time stopped at %.9f s: %llu events in a "
+                "row at that instant, the next a %s for mote %d; ending the "
+                "run (CSIM_SPIN_LIMIT sets the limit)\n",
+                (double)sim->now_ns / 1e9,
+                (unsigned long long)sim->spin_count,
+                event_kind_name((int)ev.kind), ev.node_idx);
+    else
+        fprintf(stderr,
+                "ERROR: simulated time stopped at %.9f s: %llu events in a "
+                "row at that instant, the next a %s; ending the run "
+                "(CSIM_SPIN_LIMIT sets the limit)\n",
+                (double)sim->now_ns / 1e9,
+                (unsigned long long)sim->spin_count,
+                event_kind_name((int)ev.kind));
+    sim->run_state = SIM_RUN_STOP_REQUESTED;
 }
 
 void sim_runtime_run_until(sim_runtime_t *sim, int64_t end_ns,
                            sim_event_dispatch_fn dispatch, void *user) {
-    static int64_t spin_time_ns = INT64_MIN;
-    static uint64_t spin_count = 0;
-
     if (!sim || !dispatch) return;
     /* §3.12: paused means services keep polling but no event is
      * dispatched.  PAUSED is set/cleared by sim_control only; the pump
@@ -363,27 +411,31 @@ void sim_runtime_run_until(sim_runtime_t *sim, int64_t end_ns,
         if (next_ev_time > end_ns)
             return;  /* queue drained past the horizon (or empty) */
 
+        /* Asked between events, never inside one: returning here leaves
+         * the queue and the clock exactly as they were. */
+        if (sim->interrupt_poll && --sim->interrupt_countdown == 0) {
+            sim->interrupt_countdown = SIM_RUNTIME_INTERRUPT_EVERY;
+            if (sim->interrupt_poll(sim->interrupt_user))
+                return;
+        }
+
         /* Match Cooja's simulation.getSimulationTime(): callbacks fired
          * from the current event observe the exact event time, not the
          * coarser outer stepping horizon.  Set before the generation
          * check so even dropped events advance the clock. */
         sim->now_ns = next_ev_time;
 
-        if (trace_event_spin_enabled()) {
-            if (next_ev_time == spin_time_ns) {
-                spin_count++;
-            } else {
-                spin_time_ns = next_ev_time;
-                spin_count = 1;
+        /* Same-instant guard.  Dropped (stale-generation) events count
+         * too: time does not move for them either. */
+        if (next_ev_time == sim->spin_time_ns) {
+            if (sim->spin_limit && sim->spin_count >= sim->spin_limit) {
+                stall(sim);
+                return;
             }
-            if (spin_count == 1000000ULL) {
-                sim_event_t peek = sim_eq_peek(&sim->event_queue);
-                fprintf(stderr,
-                        "  [SPIN] t=%.6f kind=%d node=%d sender=%d seq=%llu\n",
-                        (double)next_ev_time / 1e9,
-                        (int)peek.kind, peek.node_idx, peek.sender_idx,
-                        (unsigned long long)peek.seq);
-            }
+            sim->spin_count++;
+        } else {
+            sim->spin_time_ns = next_ev_time;
+            sim->spin_count = 1;
         }
 
         sim_event_t ev = sim_eq_pop(&sim->event_queue);

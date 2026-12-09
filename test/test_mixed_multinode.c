@@ -572,6 +572,19 @@ static double get_time_ms(void) {
     return ts.tv_sec * 1000.0 + ts.tv_nsec / 1000000.0;
 }
 
+/* The pump's interrupt poll (sim_runtime_set_interrupt_poll): ends a pump
+ * call early for the run loop's own --wall-timeout and Ctrl-C checks.  A
+ * pump call that never reaches its horizon (time stopped at one instant
+ * below the same-instant guard's limit, or a single slice that runs long)
+ * would otherwise never get back to them.  Only decides when the pump
+ * returns; never touches the simulation. */
+static double pump_wall_deadline_ms;    /* 0 = no --wall-timeout */
+static bool pump_interrupt(void *user) {
+    (void)user;
+    if (csim_cli_stop) return true;
+    return pump_wall_deadline_ms > 0 && get_time_ms() >= pump_wall_deadline_ms;
+}
+
 /* --wall-timeout VALUE.  A bare number is SECONDS here — a wall-clock
  * bound like timeout(1)'s, and the form agent-sim-protocol writes
  * (`--wall-timeout 600`).  Every other duration in the shell keeps the
@@ -3685,6 +3698,8 @@ sim_restart:
     csim_cli_paused_ms = 0.0;
     if (wall_timeout_ms > 0)
         shell_svc.wall_deadline_ms = t_start + wall_timeout_ms;
+    pump_wall_deadline_ms = wall_timeout_ms > 0 ? t_start + wall_timeout_ms : 0;
+    sim_runtime_set_interrupt_poll(&sim_rt, pump_interrupt, NULL);
     /* Pacing baseline, separate from t_start (the end-of-run wall time):
      * rebased on every speed change / resume and continuously while paused. */
     double  pace_t0 = t_start;
@@ -3710,7 +3725,8 @@ sim_restart:
             wall_timeout_hit = true;
             printf("\n--wall-timeout: %.3f s of wall-clock time reached at "
                    "%.3f s simulated: ending the run\n",
-                   wall_timeout_ms / 1000.0, (double)sim_ns / 1e9);
+                   wall_timeout_ms / 1000.0,
+                   (double)sim_runtime_now_ns(&sim_rt) / 1e9);
             fflush(stdout);
             sim_runtime_request_stop(&sim_rt);
             break;
@@ -4006,8 +4022,9 @@ sim_restart:
              * time <= sim_ns in (time, seq) order, advances now_ns to
              * each event's exact time (Cooja getSimulationTime()
              * semantics), drops stale-generation events, and dispatches
-             * through mixed_dispatch_event.  Same-time-spin diagnostics
-             * (CSIM_TRACE_EVENT_SPIN) live in the kernel now. */
+             * through mixed_dispatch_event.  It returns early, and stops
+             * the run, when time stops at one instant (the same-instant
+             * guard), and returns early for --wall-timeout / Ctrl-C. */
             sim_runtime_run_until(&sim_rt, sim_ns, mixed_dispatch_event,
                                   NULL);
             if (sim_runtime_stop_requested(&sim_rt))
@@ -4170,6 +4187,10 @@ sim_restart:
         uart_byte_count = 0;
         sim_rt.now_ns = 0;
         sim_eq_init(&sim_eq);
+        /* The same-instant count belongs to the old run's clock. */
+        sim_rt.spin_count = 0;
+        sim_rt.spin_time_ns = INT64_MIN;
+        sim_rt.stalled = false;
         stat_rf_frames = 0;
         radio_bus.stats.rx_direct = 0;
         radio_bus.stats.rx_queued = 0;
@@ -4413,6 +4434,19 @@ sim_restart:
     ui_service_destroy(&ui_svc);
     if (ui_service_record_failed(&ui_svc) && test_exit_code == 0)
         test_exit_code = 1;
+
+    /* Time stopped at one instant (the kernel's same-instant guard ended
+     * the run): a guest failure, whatever the test's verdict says. */
+    if (sim_runtime_stalled(&sim_rt)) {
+        const sim_event_t *ev = &sim_rt.stall_event;
+        printf("\nRun ended: simulated time stopped at %.9f s",
+               (double)sim_runtime_now_ns(&sim_rt) / 1e9);
+        if (ev->node_idx >= 0 && ev->node_idx < MAX_NODES)
+            printf(": node %d kept it there", mote_node_id(ev->node_idx));
+        printf(" (%llu events in a row at that instant)\n",
+               (unsigned long long)sim_rt.spin_count);
+        test_exit_code = SHELL_EXIT_GUEST;
+    }
 
     if (phase_timing_on()) {
         printf("\n--- Phase Timing (CSIM_PHASE_TIMING=1) ---\n");
