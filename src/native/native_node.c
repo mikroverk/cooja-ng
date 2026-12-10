@@ -188,57 +188,6 @@ void native_node_destroy(native_node_t *node) {
     }
 }
 
-/* Compute the next time the node needs to wake up (ns).
- * Only checks timer events and processRunValue.
- * RX frame queue is handled externally by native_dequeue_rx_frame(). */
-static int64_t compute_next_wakeup(const native_node_t *node) {
-    int64_t next_ns = INT64_MAX;
-
-    if (node->radio_tx_finished) {
-        return node->sim_time_ns;
-    }
-
-    /* Etimer: expiration time is in mote-local ms */
-    if (*node->simEtimerPending) {
-        int64_t et_ns = native_node_etimer_expiry_ns(node);
-        if (et_ns < next_ns) next_ns = et_ns;
-    }
-
-    /* Rtimer: expiration time is in us */
-    if (*node->simRtimerPending) {
-        int64_t rt_ns = (int64_t)(*node->simRtimerNextExpirationTime) * 1000LL;
-        if (rt_ns < next_ns) next_ns = rt_ns;
-    }
-
-    /* processRunValue forces a tick — schedule +1ms like COOJA does
-     * (ContikiClock.doActionsAfterTick: currentSimulationTime + MILLISECOND) */
-    if (*node->simProcessRunValue) {
-        int64_t prv_ns = node->sim_time_ns + 1000000LL;
-        if (prv_ns < next_ns) next_ns = prv_ns;
-    }
-
-    if (node->radio_is_transmitting && node->radio_tx_end_ns < next_ns) {
-        next_ns = node->radio_tx_end_ns;
-    }
-
-    return next_ns;
-}
-
-int64_t native_next_wakeup_ns(const native_node_t *node) {
-    /* Only report timer-based wakeups for adaptive stepping.
-     * processRunValue and rx_queue are handled by idle-skip in the outer loop. */
-    int64_t next_ns = INT64_MAX;
-    if (*node->simEtimerPending) {
-        int64_t et_ns = native_node_etimer_expiry_ns(node);
-        if (et_ns < next_ns) next_ns = et_ns;
-    }
-    if (*node->simRtimerPending) {
-        int64_t rt_ns = (int64_t)(*node->simRtimerNextExpirationTime) * 1000LL;
-        if (rt_ns < next_ns) next_ns = rt_ns;
-    }
-    return next_ns;
-}
-
 void native_node_set_clocks(native_node_t *node, int64_t sim_ns) {
     int64_t mote_ns = sim_ns + node->clock_drift_ns;
     *node->simRtimerCurrentTicks = (uint64_t)(sim_ns / 1000LL);
@@ -321,57 +270,6 @@ int64_t native_rx_next_end_ns(const native_node_t *node) {
             next = node->rx_queue.frames[idx].end_ns;
     }
     return next;
-}
-
-void native_step_until_ns(native_node_t *node, int64_t target_ns) {
-    int64_t last_tick_ns = -1;  /* detect stale timer loops */
-    while (node->sim_time_ns < target_ns) {
-        int64_t next_ns = compute_next_wakeup(node);
-        if (next_ns > target_ns) {
-            node->sim_time_ns = target_ns;
-            break;
-        }
-
-        /* Advance time to the next event */
-        if (next_ns > node->sim_time_ns)
-            node->sim_time_ns = next_ns;
-
-        /* Stale timer detection: if we're about to tick at the same time
-         * as last iteration AND no rtimer/processRun is pending, the etimer
-         * is stale. Skip ahead by 1ms. BUT if rtimer is pending or process
-         * has work, allow same-time ticking (needed for TSCH slot processing). */
-        if (node->sim_time_ns == last_tick_ns &&
-            !*node->simProcessRunValue && !*node->simRtimerPending) {
-            node->sim_time_ns += 1000000LL;
-            if (node->sim_time_ns > target_ns) {
-                node->sim_time_ns = target_ns;
-                break;
-            }
-        }
-        last_tick_ns = node->sim_time_ns;
-
-        /* Update simulation time variables */
-        native_node_set_clocks(node, node->sim_time_ns);
-
-        /* Process ticks. After TX, call yield callback for ACK delivery.
-         * For non-TX ticks with processRunValue=1, continue ticking
-         * at same time (needed for CSMA ACK busywait). */
-        for (int same_time = 0; same_time < 20; same_time++) {
-            node->cooja_tick();
-            int had_tx = (*node->simOutSize > 0);
-            native_check_radio_tx(node);
-            native_check_log_output(node);
-
-            if (had_tx && node->yield_callback) {
-                node->yield_callback(node->yield_callback_data);
-                continue;
-            }
-
-            if (!*node->simProcessRunValue) break;
-            if (node->yield_callback)
-                node->yield_callback(node->yield_callback_data);
-        }
-    }
 }
 
 void native_check_log_output(native_node_t *node) {

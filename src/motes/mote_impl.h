@@ -205,11 +205,9 @@ struct sim_mote_env {
                           int64_t span_ns);
 
     /* Native-mote RF paths (user_data = node).  rf_tx_byte assumes
-     * radio slot 0; native_yield is cross-node ACK-turnaround policy
-     * and stays in the runner — most tempting wrong move (§3.17). */
+     * radio slot 0. */
     void (*rf_tx_byte)(void *node, uint8_t byte);
     void (*rf_frame)(void *node, const uint8_t *frame, int len);
-    void (*native_yield)(void *node);
 
     /* JS-mote frame TX (user_data = node). */
     void (*js_rf_frame)(void *node, const uint8_t *frame, int len);
