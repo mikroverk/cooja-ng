@@ -1394,70 +1394,7 @@ static void ss_cleanup(void) {
 
 /* --- Native node initialization --- */
 
-/* Yield callback: called when a native node is in RTIMER_BUSYWAIT_UNTIL
- * (e.g. waiting for 802.15.4 ACK after TX). This node just sent a frame
- * and is waiting for the ACK. We need to:
- * 1. Deliver the frame to receivers
- * 2. Step the receivers so they generate the ACK
- * 3. Deliver the ACK back to this node */
-static void native_yield_callback(void *user_data) {
-    mixed_node_t *sender = (mixed_node_t *)user_data;
-    int sender_idx = (int)(sender - nodes);
-    int64_t now_ns = sender->plat.native.sim_time_ns;
-
-    for (int r = 0; r < num_nodes; r++) {
-        if (r == sender_idx || !node_active(r)) continue;
-        if (nodes[r].type != NODE_NATIVE) continue;
-        if (nodes[r].plat.native.rx_queue.count == 0 &&
-            *nodes[r].plat.native.simInSize == 0) continue;
-
-        native_node_t *rcv = &nodes[r].plat.native;
-
-        /* Deliver frame to receiver if not already in simInDataBuffer */
-        if (*rcv->simInSize == 0)
-            native_dequeue_rx_frame(rcv);
-
-        if (*rcv->simInSize == 0) continue;  /* no frame to process */
-
-        /* Update receiver's time */
-        rcv->sim_time_ns = now_ns;
-        *rcv->simCurrentTime = (uint64_t)(now_ns / 1000000LL);
-        *rcv->simRtimerCurrentTicks = (uint64_t)(now_ns / 1000LL);
-
-        /* Temporarily disable receiver's yield callback to prevent recursion */
-        void (*saved_cb)(void*) = rcv->yield_callback;
-        rcv->yield_callback = NULL;
-
-        /* Tick receiver to process the frame and generate soft ACK.
-         * The first tick wakes the radio process (simInSize > 0 triggers it).
-         * Subsequent ticks only if the firmware has more work (processRunValue). */
-        int ack_sent = 0;
-        for (int tick = 0; tick < 5; tick++) {
-            rcv->cooja_tick();
-            if (*rcv->simOutSize > 0) {
-                native_check_radio_tx(rcv);
-                ack_sent = 1;
-            }
-            native_check_log_output(rcv);
-            if (!*rcv->simProcessRunValue) break;
-        }
-
-        rcv->yield_callback = saved_cb;
-
-        /* If receiver sent an ACK, deliver it to the sender now */
-        if (ack_sent) {
-            if (*sender->plat.native.simInSize == 0)
-                native_dequeue_rx_frame(&sender->plat.native);
-        }
-    }
-
-    if (*sender->plat.native.simInSize == 0)
-        native_dequeue_rx_frame(&sender->plat.native);
-}
-
-/* (Native boot policy lives in src/motes/native_cooja_mote.c — M20.
- * native_yield_callback above stays runner-side: it is cross-node
- * ACK-turnaround policy, injected via env->native_yield.) */
+/* (Native boot policy lives in src/motes/native_cooja_mote.c — M20.) */
 
 /* JS node TX handler: when mote.send(bytes) fires, bridge the frame to
  * both native receivers (frame-level) and emulated receivers (byte-stream
@@ -1548,7 +1485,6 @@ static const sim_mote_env_t mixed_mote_env = {
     .channel_energy        = mixed_channel_energy,
     .rf_tx_byte            = mixed_rf_tx_handler,
     .rf_frame              = mixed_rf_frame_handler,
-    .native_yield          = native_yield_callback,
     .js_rf_frame           = mixed_js_rf_handler,
     .ext_rf_frame_at       = mixed_ext_rf_handler,
     .native_channel_sync   = mixed_native_channel_sync,
