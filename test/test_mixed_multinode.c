@@ -743,6 +743,22 @@ static inline void radio_receive_byte(int idx, uint8_t byte, int8_t rssi) {
  * src/sim/sim_radio_bus.c (M26).  emu_rx_queue[] / emu_rx_end_ns[] / the
  * RX stat counters now live on the bus. */
 
+/* A test script's write(mote, s): the line s, ended as Cooja ends it.
+ * Cooja's MspSerial.writeString sends s and then a newline (byte 10), so an
+ * emulated mote (MSP430, ARM: any mote with sync_to_time) gets s + "\n".
+ * A native mote gets s alone: ContikiRS232.writeString appends no newline,
+ * the native firmware's own rs232.c ends the line (serial_line_input_byte(
+ * 0x0a)).  Without it a Contiki-NG shell on an emulated mote never ran a
+ * script's command (Contiki-NG's 09-ipv6 ping tests on CC2538 motes). */
+static int js_write_line(int idx, const char *s, uint8_t *out) {
+    int len = (int)strlen(s);
+    memcpy(out, s, (size_t)len);
+    if (idx >= 0 && idx < num_nodes && mote_store[idx].ops &&
+        mote_store[idx].ops->sync_to_time)
+        out[len++] = '\n';
+    return len;
+}
+
 /* Process a SIM_EV_RX_BYTE event for an emulated receiver (M13: one
  * type-blind path for MSP430 and ARM).  Mirrors Cooja's
  * MspMoteTimeEvent: execute(t, 0) to advance the receiver's clock, then
@@ -3905,15 +3921,21 @@ sim_restart:
                      * immediate-wakeup contract instead of overwrite +
                      * synchronous step — the wakeup fires in the next pump
                      * at the mote's own sim time. */
-                    if (sim_control_send(&sim_ctl, act->node,
-                                         (const uint8_t *)act->data,
-                                         (int)strlen(act->data), 0) >= 0 &&
+                    uint8_t line[sizeof act->data + 1];
+                    int idx = sim_control_index_of_id(&sim_ctl, act->node);
+                    int len = js_write_line(idx, act->data, line);
+                    if (sim_control_send(&sim_ctl, act->node, line, len, 0) >= 0 &&
                         verbose)
                         printf("  JS ACTION: send node %d \"%s\"\n",
                                act->node, act->data);
                 } else if (act->type == TEST_ACTION_SEND_ALL) {
-                    sim_control_send_all(&sim_ctl, (const uint8_t *)act->data,
-                                         (int)strlen(act->data), 0);
+                    /* Per node: the line end depends on the mote kind. */
+                    for (int i = 0; i < num_nodes; i++) {
+                        if (!sim_control_node_active(&sim_ctl, i)) continue;
+                        uint8_t line[sizeof act->data + 1];
+                        int len = js_write_line(i, act->data, line);
+                        sim_control_send(&sim_ctl, nodes[i].id, line, len, 0);
+                    }
                     if (verbose)
                         printf("  JS ACTION: send_all \"%s\"\n", act->data);
                 } else if (act->type == TEST_ACTION_REMOVE) {
