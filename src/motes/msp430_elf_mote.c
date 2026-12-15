@@ -488,20 +488,21 @@ int msp430_elf_mote_boot(mixed_node_t *node, int slot,
             uint8_t *p = sym ? patch_at(&plat->cpu, addr_syms[a], sym, 8,
                                         &patch_skipped) : NULL;
             if (p) {
-                /* Use same IEEE format as Cooja MspMote: c1:0c:00:00:00:00:00:id
+                /* Use same IEEE format as Cooja MspMote: c1:0c:00:00:00:00:hi:lo
+                 * (hi = 0 for IDs below 256, so those are unchanged).
                  * First byte must be non-zero or Z1 platform overwrites it */
                 p[0] = 0xc1; p[1] = 0x0c;
                 p[2] = 0x00; p[3] = 0x00;
                 p[4] = 0x00; p[5] = 0x00;
-                p[6] = 0x00; p[7] = (uint8_t)node_id;
+                p[6] = (uint8_t)(node_id >> 8); p[7] = (uint8_t)node_id;
             }
         }
         uint32_t nid_addr = msp430_elf_find_symbol(firmware_path, "node_id");
         uint8_t *nid = nid_addr ? patch_at(&plat->cpu, "node_id", nid_addr, 2,
                                            &patch_skipped) : NULL;
-        if (nid) {
-            nid[0] = (uint8_t)node_id;
-            nid[1] = 0;
+        if (nid) {  /* 16-bit, little-endian, as for the Sky above */
+            nid[0] = (uint8_t)(node_id & 0xFF);
+            nid[1] = (uint8_t)((node_id >> 8) & 0xFF);
         }
         /* Only claim the patch when every one of them landed; a valid
          * image never skips one, so this line is unchanged for real

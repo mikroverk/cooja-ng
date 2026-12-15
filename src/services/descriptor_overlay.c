@@ -14,7 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_NODES   128                  /* SIM_EQ_MAX_NODES */
+#include "sim_limits.h"
+#define MAX_NODES   SIM_MAX_NODES
 #define MAX_FIELDS  32
 #define MAX_ACTIONS 16
 #define REFRESH_NS  500000000LL          /* rebuild at most every 500 ms */

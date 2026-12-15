@@ -70,7 +70,8 @@
 #include <errno.h>
 #include <signal.h>
 
-#define MAX_NODES 128
+#include "sim_limits.h"
+#define MAX_NODES SIM_MAX_NODES
 #define TIME_STEP_NS      1000000LL  /* 1ms in nanoseconds */
 #define DEFAULT_SIM_MS    20000      /* 20 seconds of simulated time */
 #define MS_TO_NS          1000000LL
@@ -2587,7 +2588,7 @@ int run_mixed_multinode_test(int argc, char **argv) {
     /* Zero-initialised: `-d` and `--seed` write into it before (or without)
      * a JSON config being loaded, and several consumers below read
      * config.seed / config.startup_delay_ms on the no-config path too. */
-    sim_normalized_config_t config;
+    static sim_normalized_config_t config;  /* ~1.6 MB at SIM_MAX_NODES; cleared below */
     memset(&config, 0, sizeof(config));
     int config_loaded = 0;
     /* --seed N: overrides the config's (or .csc's) seed.  Cooja's
@@ -3197,7 +3198,7 @@ sim_restart:
     sync_node_channels();
 
     /* Initialize test engine if config has test section */
-    js_test_engine_t js_engine;
+    static js_test_engine_t js_engine;  /* js_test_init clears it */
     bool use_js_engine = false;
 
     if (config_loaded && config.has_js_script) {

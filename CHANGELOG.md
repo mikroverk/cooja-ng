@@ -7,6 +7,20 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
 
 ## [Unreleased]
 
+### Changed
+- **Up to 1024 nodes in one simulation, from 128.**  Six tables carried
+  their own limit of 128 (the config, the event queue, the radio medium,
+  the radio bus, the JS test engine and the runner's node table, plus the
+  RPL, Thread and descriptor overlays); they are all sized by
+  `SIM_MAX_NODES` in `include/common/sim_limits.h` now, and a config with
+  more nodes is still a load error.  The radio medium's three per-pair
+  tables moved to the heap so a small simulation does not pay for the
+  larger limit: a 2-node Sky run grows from 16.8 to 19.1 MB resident.
+  200-node CSMA, TSCH and Sky scenarios run whole and deliver what Java
+  Cooja does; 1024 native nodes run.  `config-node-limit` is the test.
+  Node IDs above 255 are now kept whole in the timeline and in the Z1's
+  `node_id` and link address, which kept only the low byte.
+
 ### Fixed
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at

@@ -583,10 +583,12 @@ static void record_finish(websocket_ui_service_t *svc, const char *why) {
  * advances the previous-state snapshot.  Returns its length (0 = none). */
 static uint8_t delta_cbor_buf[524288];
 static int build_delta(websocket_ui_service_t *svc, const sim_stats_t *st, int n) {
-    int ids[UI_SVC_MAX_NODES];
-    const char *con_new_ptrs[UI_SVC_MAX_NODES][UI_CONSOLE_LINES];
-    const char **con_ptr_arr[UI_SVC_MAX_NODES];
-    int con_counts[UI_SVC_MAX_NODES];
+    /* Per-node scratch, static like delta_cbor_buf: at SIM_MAX_NODES it is
+     * too large for a thread stack, and this function is not re-entrant. */
+    static int ids[UI_SVC_MAX_NODES];
+    static const char *con_new_ptrs[UI_SVC_MAX_NODES][UI_CONSOLE_LINES];
+    static const char **con_ptr_arr[UI_SVC_MAX_NODES];
+    static int con_counts[UI_SVC_MAX_NODES];
 
     for (int i = 0; i < n; i++) {
         int id = 0; const char *type = ""; int64_t cycles = 0;
@@ -781,8 +783,11 @@ static void broadcast_tick(websocket_ui_service_t *svc, int64_t sim_ns,
         svc->full_state_requested = 0;
         if (live) send_setup(svc);
 
-        sim_node_info_t ni[UI_SVC_MAX_NODES] = {{0}};
-        const char *con_ptrs[UI_SVC_MAX_NODES][UI_CONSOLE_LINES];
+        /* Static for the same reason as build_delta's scratch; cleared
+         * here because the old initializer zeroed it per call. */
+        static sim_node_info_t ni[UI_SVC_MAX_NODES];
+        static const char *con_ptrs[UI_SVC_MAX_NODES][UI_CONSOLE_LINES];
+        memset(ni, 0, sizeof(ni[0]) * (size_t)(n > 0 ? n : 0));
         for (int i = 0; i < n; i++) {
             int id = 0; const char *type = ""; int64_t cycles = 0;
             uint32_t freq = 0; int64_t simt = 0;

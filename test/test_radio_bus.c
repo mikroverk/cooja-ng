@@ -617,7 +617,7 @@ static void test_byte_period(void) {
 }
 
 static void test_pick_receiver_radio(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 4);
 
     /* Unregistered sender slot → legacy "target receiver slot 0". */
@@ -658,7 +658,7 @@ static int build_802154(uint8_t *buf, int payload_len) {
 
 static void test_delivery_sync(void) {
     /* SYNC receiver gets bytes synchronously, during tx_byte. */
-    fixture_t f;
+    static fixture_t f;
     fx_init(&f, 2);
     sim_radio_bus_register(&f.bus, 0, &mock_ops, &f.rx[0], SIM_RADIO_DELIVERY_PER_BYTE, 0);
     sim_radio_bus_register(&f.bus, 1, &mock_ops, &f.rx[1], SIM_RADIO_DELIVERY_SYNC, 0);
@@ -675,7 +675,7 @@ static void test_delivery_sync(void) {
 static void test_delivery_per_byte(void) {
     /* PER_BYTE receiver gets nothing until the queue is pumped; events
      * land at 32µs byte-clock spacing from first_byte_ns. */
-    fixture_t f;
+    static fixture_t f;
     fx_init(&f, 2);
     sim_radio_bus_register(&f.bus, 0, &mock_ops, &f.rx[0], SIM_RADIO_DELIVERY_PER_BYTE, 0);
     sim_radio_bus_register(&f.bus, 1, &mock_ops, &f.rx[1], SIM_RADIO_DELIVERY_PER_BYTE, 0);
@@ -704,7 +704,7 @@ static void test_delivery_batch(void) {
     /* BATCH receiver: bytes accumulate in rf_pending during dispatch,
      * then frame_complete (M27) snapshots and delivers the whole frame
      * to the chip — rf_pending ends empty. */
-    fixture_t f;
+    static fixture_t f;
     fx_init(&f, 2);
     mock_mote_t mm;
     sim_radio_bus_register(&f.bus, 0, &mock_ops, &f.rx[0], SIM_RADIO_DELIVERY_PER_BYTE, 0);
@@ -728,7 +728,7 @@ static void test_delivery_batch(void) {
 }
 
 static void test_capture_and_first_byte(void) {
-    fixture_t f;
+    static fixture_t f;
     fx_init(&f, 2);
     sim_radio_bus_register(&f.bus, 0, &mock_ops, &f.rx[0], SIM_RADIO_DELIVERY_PER_BYTE, 0);
     sim_radio_bus_register(&f.bus, 1, &mock_ops, &f.rx[1], SIM_RADIO_DELIVERY_PER_BYTE, 0);
@@ -778,7 +778,7 @@ static bool arm_send_and_check(fixture_t *f, const uint8_t *seq, int n,
 }
 
 static void test_byte_clock_arming(void) {
-    fixture_t f;
+    static fixture_t f;
     fx_init(&f, 2);
     sim_radio_bus_register(&f.bus, 0, &mock_ops, &f.rx[0], SIM_RADIO_DELIVERY_PER_BYTE, 0);
     sim_radio_bus_register(&f.bus, 1, &mock_ops, &f.rx[1], SIM_RADIO_DELIVERY_PER_BYTE, 0);
@@ -850,7 +850,7 @@ static void test_reentrant_depth(void) {
      * to other receivers but never fed to the sender's assembler — i.e.
      * it must not advance / corrupt the in-flight frame parse, and the
      * outer frame still completes exactly once. */
-    fixture_t f;
+    static fixture_t f;
     fx_init(&f, 3);
     reentry_frames_completed = 0;
     sim_radio_bus_host_t host = { 0 };
@@ -938,7 +938,7 @@ static void test_rx_stall(void) {
  * ============================================================ */
 
 static void test_reset_node(void) {
-    fixture_t f;
+    static fixture_t f;
     fx_init(&f, 2);
     sim_radio_bus_register(&f.bus, 0, &mock_ops, &f.rx[0], SIM_RADIO_DELIVERY_PER_BYTE, 0);
     sim_radio_bus_register(&f.bus, 1, &mock_ops_stall, &f.rx[1], SIM_RADIO_DELIVERY_PER_BYTE, 0);
@@ -956,7 +956,7 @@ static void test_reset_node(void) {
 static void test_deliver_direct(void) {
     /* Synchronous delivery: each byte is pre-synced to its air time and
      * handed to the chip; a wakeup is scheduled after the burst. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     mock_mote_t mm;
     register_emulated(&f, &mm, 1, 0);
     f.bus.executing_node = -1;
@@ -977,7 +977,7 @@ static void test_deliver_direct(void) {
 static void test_deliver_executing_node(void) {
     /* When the receiver is the executing node, skip per-byte sync; with
      * CAP_RX_TICKING_STEP the bus steps the CPU ~1 ms instead. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     mock_mote_t mm;
     register_emulated(&f, &mm, 1, SIM_RADIO_CAP_RX_TICKING_STEP);
     f.bus.executing_node = 1;
@@ -993,7 +993,7 @@ static void test_deliver_executing_node(void) {
 
 static void test_queue_and_drain(void) {
     /* queue_frame stages frames FIFO; drain delivers one per call. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     mock_mote_t mm;
     register_emulated(&f, &mm, 1, 0);
     f.bus.executing_node = -1;
@@ -1019,7 +1019,7 @@ static void test_queue_and_drain(void) {
 static void test_drain_collided_skip(void) {
     /* A collided frame is dropped without delivery; the next good frame
      * is delivered. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     mock_mote_t mm;
     register_emulated(&f, &mm, 1, 0);
     f.bus.executing_node = -1;
@@ -1041,7 +1041,7 @@ static void test_drain_collided_skip(void) {
 static void test_drain_max_arrival(void) {
     /* A frame queued with a future arrival_ns is delivered at that time
      * (max(arrival, now)) so the ACK turnaround is preserved. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     mock_mote_t mm;
     register_emulated(&f, &mm, 1, 0);
     f.bus.executing_node = -1;
@@ -1110,7 +1110,7 @@ static void test_on_air_emulated_sender(void) {
     /* An emulated sender's frame occupies the channel from its first
      * preamble byte, on the bus's byte clock -- not on the receiver's own
      * clock, which for a native mote is the time of its last tick. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     mock_mote_t mm; register_emulated(&f, &mm, 0, 0);
     sim_radio_bus_register(&f.bus, 1, &mock_ops_on_air, &f.rx[1],
                            SIM_RADIO_DELIVERY_SYNC, 0);
@@ -1141,7 +1141,7 @@ static void test_on_air_byte_path_radio_off(void) {
      * busy for the frame all the same: the window does not depend on a
      * byte having been accepted.  (The native mote's own radio-off state,
      * which the medium never sees, is test_native_mote_radio_off_reads_busy.) */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     const double x[2] = { 0, 30 };
     const int ch[2]   = { 26, 26 };
     on_air_udgm(&f, 2, x, ch);
@@ -1203,7 +1203,7 @@ static void test_on_air_reach_and_channel(void) {
      * neighbours on the sender's channel get the same window; a neighbour
      * on another channel and a node out of range get none.  A receiver
      * that is not listening still has a busy channel. */
-    fixture_t f; fx_init(&f, 5);
+    static fixture_t f; fx_init(&f, 5);
     const double x[5] = { 0, 30, 80, 80, 150 };
     const int ch[5]   = { 26, 26, 26, 15, 26 };
     on_air_udgm(&f, 5, x, ch);
@@ -1238,7 +1238,7 @@ static void test_energy_window_reach_channel(void) {
      * RSSI) and the interference neighbour on the channel (the UDGM floor,
      * -90 dBm) for exactly [first preamble byte, last byte's end); none on
      * another channel, out of range, or at the sender itself. */
-    fixture_t f; fx_init(&f, 5);
+    static fixture_t f; fx_init(&f, 5);
     const double x[5] = { 0, 30, 80, 80, 150 };
     const int ch[5]   = { 26, 26, 26, 15, 26 };
     on_air_udgm(&f, 5, x, ch);
@@ -1290,7 +1290,7 @@ static void test_energy_strongest_and_native(void) {
     /* Two senders on the air at once: the stronger (nearer) one is
      * reported.  A native sender's frame counts from its tx_frame for its
      * PHY air time. */
-    fixture_t f; fx_init(&f, 3);
+    static fixture_t f; fx_init(&f, 3);
     const double x[3] = { 0, 40, 10 };
     const int ch[3]   = { 26, 26, 26 };
     on_air_udgm(&f, 3, x, ch);
@@ -1320,7 +1320,7 @@ static void test_energy_strongest_and_native(void) {
 static void test_energy_band(void) {
     /* A sub-GHz frame is no energy on a node's 2.4 GHz radio, only on a
      * sub-GHz one. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     const double x[2] = { 0, 20 };
     const int ch[2]   = { 26, 26 };
     on_air_udgm(&f, 2, x, ch);
@@ -1352,7 +1352,7 @@ static void test_energy_dual_radio(void) {
      * air, does not hide the 2.4 GHz one from a 2.4 GHz neighbour, nor the
      * other way round.  With one window per sender the later frame
      * replaced the earlier. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     const double x[2] = { 0, 20 };
     const int ch[2]   = { 26, 26 };
     on_air_udgm(&f, 2, x, ch);
@@ -1387,7 +1387,7 @@ static void test_energy_empty_window(void) {
     /* A node that never sent has an empty window, [0, 0).  A span that
      * starts before time 0 (a CCA in the first 128 us) overlapped it, so
      * every silent neighbour read as a frame on the air. */
-    fixture_t f; fx_init(&f, 3);
+    static fixture_t f; fx_init(&f, 3);
     const double x[3] = { 0, 20, 30 };
     const int ch[3]   = { 26, 26, 26 };
     on_air_udgm(&f, 3, x, ch);
@@ -1409,7 +1409,7 @@ static void test_energy_empty_window(void) {
 static void test_on_air_emulated_interference(void) {
     /* An emulated sender reaches a native mote in its interference ring:
      * no bytes are delivered, but the channel is busy for the frame. */
-    fixture_t f; fx_init(&f, 3);
+    static fixture_t f; fx_init(&f, 3);
     const double x[3] = { 0, 80, 80 };
     const int ch[3]   = { 26, 26, 15 };
     on_air_udgm(&f, 3, x, ch);
@@ -1431,7 +1431,7 @@ static void test_interference_marks_same_channel(void) {
     /* A frame-level sender's frame collides with frames queued in its
      * interference ring on its own channel only: a frame on another
      * channel cannot corrupt them. */
-    fixture_t f; fx_init(&f, 3);
+    static fixture_t f; fx_init(&f, 3);
     const double x[3] = { 0, 80, 80 };
     const int ch[3]   = { 26, 26, 15 };
     on_air_udgm(&f, 3, x, ch);
@@ -1455,7 +1455,7 @@ static void test_on_air_follows_live_power(void) {
      * power.  The window follows the live range too: a listed neighbour
      * the sender no longer reaches at its current power neither gets the
      * bytes nor reads the channel busy. */
-    fixture_t f; fx_init(&f, 4);
+    static fixture_t f; fx_init(&f, 4);
     const double x[4] = { 0, 10, 30, 80 };
     const int ch[4]   = { 26, 26, 26, 26 };
     on_air_udgm(&f, 4, x, ch);   /* full power: 10, 30 reception; 80 interference */
@@ -1489,7 +1489,7 @@ static void test_emulated_interference_marks_queued(void) {
      * a native's queue through mark_collisions, an emulated queue
      * bus-side.  It used to skip natives, ignore the channel, and use a
      * fixed 1 ms window from the frame's completion. */
-    fixture_t f; fx_init(&f, 5);
+    static fixture_t f; fx_init(&f, 5);
     const double x[5] = { 0, 80, 80, 80, 80 };
     const int ch[5]   = { 26, 26, 15, 26, 15 };
     on_air_udgm(&f, 5, x, ch);
@@ -1529,7 +1529,7 @@ static void test_native_mote_radio_off_reads_busy(void) {
      * mid-frame does not transmit over it.  With the radio on, the same
      * bytes queue a frame that ends on the bus clock, the instant the
      * channel clears. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     const double x[2] = { 0, 30 };
     const int ch[2]   = { 26, 26 };
     on_air_udgm(&f, 2, x, ch);
@@ -1576,7 +1576,7 @@ static void test_native_mote_radio_off_reads_busy(void) {
 static void test_deliver_native_noop(void) {
     /* A receiver whose sim_mote has no rx_byte_sync (native/JS) gets no
      * byte delivery — only the on_rx timeline notification. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     sim_mote_t bare = {0};
     static const sim_mote_ops_t bare_ops = { .kind = "X" };  /* rx_byte_sync NULL */
     bare.ops = &bare_ops;
@@ -1652,7 +1652,7 @@ static void tx_frame(fixture_t *f, int sender, const uint8_t *frame, int n) {
 static void test_frame_collision_window(void) {
     /* A frame whose air window opens before the receiver's previous RX
      * ended (emu_rx_end_ns) is dropped as a collision — no delivery. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     frec_set_host(&f);
     mock_mote_t mm; reg_batch(&f, &mm, 1, 0);
     f.bus.executing_node = -1;
@@ -1671,7 +1671,7 @@ static void test_frame_collision_window(void) {
 
 static void test_frame_no_collision_when_clear(void) {
     /* Same frame with a clear channel delivers directly. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     frec_set_host(&f);
     mock_mote_t mm; reg_batch(&f, &mm, 1, 0);
     f.bus.executing_node = -1;
@@ -1689,7 +1689,7 @@ static void test_frame_no_collision_when_clear(void) {
 static void test_frame_backpressure_queue(void) {
     /* RXFIFO too small: frame_complete mini-steps the receiver once, and
      * (still full) queues the frame instead of delivering. */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     frec_set_host(&f);
     mock_mote_t mm; reg_batch(&f, &mm, 1, 0);
     f.bus.executing_node = -1;
@@ -1711,7 +1711,7 @@ static void test_frame_ack_window_sender(void) {
      * synchronous delivery.  The ACK is staged in the data sender's
      * rf_pending and, at the ACK flush, queued for the sender at
      * now + 192 µs (the sender turnaround window — not tx_end + 192 µs). */
-    fixture_t f; fx_init(&f, 2);
+    static fixture_t f; fx_init(&f, 2);
     frec_set_host(&f);
     mock_mote_t mm0, mm1;
     reg_batch(&f, &mm0, 0, 0);   /* data sender — also receives the ACK */

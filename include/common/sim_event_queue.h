@@ -23,7 +23,8 @@
 #include <stdbool.h>
 
 #define SIM_EQ_MAX_EVENTS 65536
-#define SIM_EQ_MAX_NODES 128
+#include "sim_limits.h"
+#define SIM_EQ_MAX_NODES SIM_MAX_NODES
 
 typedef enum {
     SIM_EV_NODE_WAKEUP = 0,
