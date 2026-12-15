@@ -4256,6 +4256,11 @@ sim_restart:
      * line); -t counts from the end of boot, so other runs report that. */
     bool test_run = use_js_engine || (config_loaded && config.has_test);
     int simulated_ms = (int)((test_run ? sim_ns : sim_ns - sim_start_ns) / MS_TO_NS);
+    /* --save-config keeps the configured length: a reload must run what
+     * this run was set to run, not stop where its test happened to end.
+     * Under --shell the run is whatever the user ran. */
+    int save_ms = (shell_enabled || script_path)
+                  ? (int)((sim_ns - sim_start_ns) / MS_TO_NS) : sim_ms;
 
     /* JS test engine results */
     if (use_js_engine) {
@@ -4275,8 +4280,8 @@ sim_restart:
 
     /* Snapshot of what ran, not of what was loaded (save_live_config). */
     if (save_config_path &&
-        save_live_config(save_config_path,
-                         simulated_ms > 0 ? simulated_ms : sim_ms, sim_ns, 0) != 0)
+        save_live_config(save_config_path, save_ms > 0 ? save_ms : sim_ms,
+                         sim_ns, 0) != 0)
         test_exit_code = 1;
     pcap_service_close(&pcap_svc);
     extern void msp430_timer_dump_ccr_counts(void);
