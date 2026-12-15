@@ -119,4 +119,5 @@ Pre-built ELFs that the test harness loads. **Each must have a
 - [x] `CSIM_GPIO_TRACE=1 ./build/test_runner test configs/test-boot-cc2650-srf06.yaml -t 400` shows the `platform.c` sequence of fading LEDs: DIO25, DIO27, DIO7, DIO6 (L3)
 - [x] `./build/test_runner test configs/test-button-cc2650-srf06.yaml --script test/scripts/button-cc2650-srf06.cnsh`
 - [x] `./build/test_runner test configs/test-shell-cc2650-srf06.yaml` (console input over UART0)
-- TODO levels > L4
+- [x] `./build/test_runner test configs/test-nullnet-ieee-cc2650-srf06.yaml` (L5, IEEE 802.15.4 nullnet broadcast)
+- [x] `./build/test_runner test configs/test-rpl-udp-ieee-cc2650-srf06.yaml` (L6, RPL + UDP over IEEE 802.15.4)

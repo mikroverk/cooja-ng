@@ -19,7 +19,7 @@ extern const size_t  cc2650_rom_image_size;
 extern const uint8_t cc2650_rom_image[];
 
 /* Cached read of an integer environment variable (CSIM_GPIO_TRACE, ...). */
-static int cc2650_env_level(int *cache, const char *name) {
+int cc2650_env_level(int *cache, const char *name) {
     if (__builtin_expect(*cache < 0, 0)) {
         const char *e = getenv(name);
         *cache = e ? (*e ? atoi(e) : 1) : 0;
@@ -37,6 +37,9 @@ enum {
     P_CCFG,
     P_GPRAM,
     P_RFC_RAM,
+    P_RFC_PWR,
+    P_RFC_DBELL,
+    P_RFC_RAT,
     P_ROM,
     P_HAPI,
     P_DDI0,
@@ -59,6 +62,7 @@ typedef struct {
     uint32_t    base, size;
     const char *name;
     int         kind;
+    bool        nonbuf;
 } page_desc_t;
 
 /* inc/hw_memmap.h.  Each peripheral is its own window: a window the model
@@ -66,27 +70,30 @@ typedef struct {
  * what we want for an address the firmware touches that the model has not
  * implemented. */
 static const page_desc_t page_descs[] = {
-    { CC2650_ROM_BASE,     CC2650_ROM_SIZE,   "ROM",     P_ROM,     },
-    { CC2650_HAPI_PORT,    0x1000,            "HAPI",    P_HAPI,    },
-    { CC2650_GPRAM_BASE,   CC2650_GPRAM_SIZE, "GPRAM",   P_GPRAM,   },
-    { CC2650_RFC_RAM_BASE, CC2650_RFC_RAM_SIZE, "RFC_RAM", P_RFC_RAM, },
-    { 0x40001000, 0x1000, "UART0",       P_UART0, },
-    { 0x40022000, 0x1000, "GPIO",        P_GPIO,  },
-    { 0x40030000, 0x1000, "FLASH",       P_FLASH, },
-    { 0x40034000, 0x1000, "VIMS",        P_VIMS,  },
-    { 0x40080000, 0x1000, "WDT",         P_WDT,   },
-    { 0x40081000, 0x1000, "IOC",         P_IOC,   },
-    { 0x40082000, 0x1000, "PRCM",        P_PRCM,  },
-    { 0x40084000, 0x1000, "SMPH",        P_SMPH,  },
-    { 0x40090000, 0x1000, "AON_SYSCTL",  P_AON_SYSCTL, },
-    { 0x40091000, 0x1000, "AON_WUC",     P_AON_WUC, },
-    { 0x40092000, 0x1000, "AON_RTC",     P_AON_RTC, },
-    { 0x40094000, 0x1000, "AON_IOC",     P_AON_IOC, },
-    { 0x400C6000, 0x1000, "AUX_WUC",     P_STORE, },
-    { 0x400C8000, 0x1000, "AUX_SMPH",    P_AUX_SMPH, },
-    { 0x400CA000, 0x1000, "DDI0",        P_DDI0,  },
-    { CC2650_FCFG1_BASE,   CC2650_FCFG1_SIZE, "FCFG1",   P_FCFG1,   },
-    { CC2650_CCFG_BASE,    CC2650_CCFG_SIZE,  "CCFG",    P_CCFG,    },
+    { CC2650_ROM_BASE,     CC2650_ROM_SIZE,   "ROM",     P_ROM,     false },
+    { CC2650_HAPI_PORT,    0x1000,            "HAPI",    P_HAPI,    false },
+    { CC2650_GPRAM_BASE,   CC2650_GPRAM_SIZE, "GPRAM",   P_GPRAM,   false },
+    { CC2650_RFC_RAM_BASE, CC2650_RFC_RAM_SIZE, "RFC_RAM", P_RFC_RAM, false },
+    { 0x40040000, 0x1000, "RFC_PWR",     P_RFC_PWR,   true },
+    { 0x40041000, 0x1000, "RFC_DBELL",   P_RFC_DBELL, true },
+    { 0x40043000, 0x1000, "RFC_RAT",     P_RFC_RAT,   true },
+    { 0x40001000, 0x1000, "UART0",       P_UART0, false },
+    { 0x40022000, 0x1000, "GPIO",        P_GPIO,  false },
+    { 0x40030000, 0x1000, "FLASH",       P_FLASH, false },
+    { 0x40034000, 0x1000, "VIMS",        P_VIMS,  false },
+    { 0x40080000, 0x1000, "WDT",         P_WDT,   false },
+    { 0x40081000, 0x1000, "IOC",         P_IOC,   false },
+    { 0x40082000, 0x1000, "PRCM",        P_PRCM,  true },
+    { 0x40084000, 0x1000, "SMPH",        P_SMPH,  false },
+    { 0x40090000, 0x1000, "AON_SYSCTL",  P_AON_SYSCTL, false },
+    { 0x40091000, 0x1000, "AON_WUC",     P_AON_WUC, false },
+    { 0x40092000, 0x1000, "AON_RTC",     P_AON_RTC, false },
+    { 0x40094000, 0x1000, "AON_IOC",     P_AON_IOC, false },
+    { 0x400C6000, 0x1000, "AUX_WUC",     P_STORE, false },
+    { 0x400C8000, 0x1000, "AUX_SMPH",    P_AUX_SMPH, false },
+    { 0x400CA000, 0x1000, "DDI0",        P_DDI0,  false },
+    { CC2650_FCFG1_BASE,   CC2650_FCFG1_SIZE, "FCFG1",   P_FCFG1,   false },
+    { CC2650_CCFG_BASE,    CC2650_CCFG_SIZE,  "CCFG",    P_CCFG,    false },
 };
 #define NUM_PAGE_DESCS ((int)(sizeof(page_descs) / sizeof(page_descs[0])))
 
@@ -133,6 +140,28 @@ static void schedule_at(cc2650_soc_t *soc, cpu_event_t *ev, int64_t fire_ns) {
 static void irq_raise(cc2650_soc_t *soc, int irq) {
     arm_nvic_set_pending(&soc->plat->nvic, irq);
 }
+
+/* Public wrappers the RF core model (cc2650_rfc.c) takes from the SoC. */
+int64_t cc2650_live_ns(cc2650_soc_t *soc) { return live_ns(soc); }
+
+/* Nanoseconds on the AON RTC at a live time: what its 64-bit counter
+ * measures, unquantised — the RAT runs from the 48 MHz clock but is kept
+ * locked to the RTC (CMD_SYNC_START_RAT). */
+int64_t cc2650_rtc_ns_at(cc2650_soc_t *soc, int64_t ns) {
+    if (!soc->rtc.enabled) return ns;
+    int64_t el = ns - soc->rtc.zero_ns;
+    return el < 0 ? 0 : el;
+}
+
+void    cc2650_schedule_at(cc2650_soc_t *soc, cpu_event_t *ev, int64_t fire_ns) {
+    schedule_at(soc, ev, fire_ns);
+}
+void    cc2650_cancel(cc2650_soc_t *soc, cpu_event_t *ev) {
+    arm_cancel_event(&soc->plat->cpu, ev);
+}
+void    cc2650_irq(cc2650_soc_t *soc, int irq) { irq_raise(soc, irq); }
+static bool rfc_powered(cc2650_soc_t *soc);
+bool    cc2650_rfc_domain_on(cc2650_soc_t *soc) { return rfc_powered(soc); }
 
 static uint32_t soc_flash_size(const cc2650_soc_t *soc) {
     return soc->plat->cpu.flash_end - soc->plat->cpu.flash_base;
@@ -458,22 +487,26 @@ static void wdt_set_standby(cc2650_soc_t *soc, bool standby);
 static void prcm_write(cc2650_soc_t *soc, cc2650_page_t *p, uint32_t off, uint32_t val) {
     uint32_t a = off & ~3u;
     bool pd0_changed = false;
+    bool was = rfc_powered(soc);
     switch (a) {
     case PRCM_CLKLOADCTL: return;
     case PRCM_PDCTL0:     soc->pd0 = val & 7u; pd0_changed = true; break;
     case PRCM_PDCTL0RFC:  soc->pd0 = (soc->pd0 & ~1u) | (val & 1u); pd0_changed = true; break;
     case PRCM_PDCTL0SERIAL: soc->pd0 = (soc->pd0 & ~2u) | ((val & 1u) << 1); pd0_changed = true; break;
     case PRCM_PDCTL0PERIPH: soc->pd0 = (soc->pd0 & ~4u) | ((val & 1u) << 2); pd0_changed = true; break;
-    case PRCM_PDCTL1:     soc->pd1 = val & 0xEu; return;
-    case PRCM_PDCTL1CPU:  soc->pd1 = (soc->pd1 & ~2u) | ((val & 1u) << 1); return;
-    case PRCM_PDCTL1RFC:  soc->pd1 = (soc->pd1 & ~4u) | ((val & 1u) << 2); return;
-    case PRCM_PDCTL1VIMS: soc->pd1 = (soc->pd1 & ~8u) | ((val & 1u) << 3); return;
-    }
-    if (pd0_changed) {
-        wdt_set_standby(soc, !(soc->pd0 & 4u));    /* PERIPH domain off = standby */
+    case PRCM_PDCTL1:     soc->pd1 = val & 0xEu; break;
+    case PRCM_PDCTL1CPU:  soc->pd1 = (soc->pd1 & ~2u) | ((val & 1u) << 1); break;
+    case PRCM_PDCTL1RFC:  soc->pd1 = (soc->pd1 & ~4u) | ((val & 1u) << 2); break;
+    case PRCM_PDCTL1VIMS: soc->pd1 = (soc->pd1 & ~8u) | ((val & 1u) << 3); break;
+    default:
+        REG(p, a) = merge_write(soc, REG(p, a), off, val);
         return;
     }
-    REG(p, a) = merge_write(soc, REG(p, a), off, val);
+    bool on = rfc_powered(soc);
+    if (on != was)
+        cc2650_rfc_domain_changed(&soc->rfc, on);
+    if (pd0_changed)
+        wdt_set_standby(soc, !(soc->pd0 & 4u));    /* PERIPH domain off = standby */
 }
 
 /* ============================================================
@@ -612,19 +645,20 @@ static void wdt_write(cc2650_soc_t *soc, uint32_t off, uint32_t val) {
     cc2650_wdt_t *w = &soc->wdt;
     uint32_t a = off & ~3u;
     if (a == WDT_LOCK) { w->locked = (val != WDT_UNLOCK_KEY); return; }
-    if (w->locked) return;                     /* write-protected */
     switch (a) {
     case WDT_LOAD:                             /* writing LOAD reloads */
+        if (w->locked) return;                 /* config registers are lock-protected */
         w->load = val;
         w->anchor_ns = w->paused ? w->paused_ns : live_ns(soc);
         break;
     case WDT_CTL: {
+        if (w->locked) return;                 /* config registers are lock-protected */
         bool was = (w->ctl & WDT_CTL_INTEN) != 0;
         w->ctl = (val & 0x107u) | (w->ctl & WDT_CTL_INTEN);  /* INTEN sticks */
         if (!was && (w->ctl & WDT_CTL_INTEN)) w->anchor_ns = live_ns(soc);
         break;
     }
-    case WDT_ICR:                              /* clears RIS and reloads */
+    case WDT_ICR:                              /* clears RIS and reloads; not lock-protected */
         w->ris = false;
         w->anchor_ns = w->paused ? w->paused_ns : live_ns(soc);
         break;
@@ -1274,6 +1308,9 @@ static int page_read_impl(void *user, uint32_t addr) {
         if (off >= CC2650_RFC_RAM_SIZE) return 0;
         memcpy(&v, &soc->rfc_ram[off & ~3u], 4);
         return (int)(v >> ((off & 3u) * 8u));
+    case P_RFC_PWR:   return (int)cc2650_rfc_pwr_read(&soc->rfc, off);
+    case P_RFC_DBELL: return (int)cc2650_rfc_dbell_read(&soc->rfc, off);
+    case P_RFC_RAT:   return (int)cc2650_rfc_rat_read(&soc->rfc, off);
     case P_FCFG1:
         return (int)(soc->fcfg1[(off & ~3u) / 4] >> ((off & 3u) * 8u));
     case P_CCFG: {
@@ -1347,6 +1384,9 @@ static void page_write_impl(void *user, uint32_t addr, uint32_t val) {
         for (uint32_t i = 0; i < w && off + i < CC2650_RFC_RAM_SIZE; i++)
             soc->rfc_ram[off + i] = (uint8_t)(val >> (8 * i));
         return;
+    case P_RFC_PWR:   cc2650_rfc_pwr_write(&soc->rfc, off, val); return;
+    case P_RFC_DBELL: cc2650_rfc_dbell_write(&soc->rfc, off, val); return;
+    case P_RFC_RAT:   return;
     case P_STORE:
     default:
         break;
@@ -1413,6 +1453,7 @@ static void soc_reset_state(cc2650_soc_t *soc, bool power_on) {
         REG(soc->pg_aon_sysctl, AON_SYSCTL_SLEEPCTL) = 1u;
     /* VIMS: cache mode, as the boot ROM leaves it. */
     if ((p = find_page(soc, "VIMS"))) REG(p, 0x4) = 1u;
+    cc2650_rfc_reset(&soc->rfc);
 }
 
 static void cc2650_soc_init(arm_platform_t *plat) {
@@ -1435,6 +1476,9 @@ static void cc2650_soc_init(arm_platform_t *plat) {
             d->kind != P_FCFG1 && d->kind != P_CCFG && d->kind != P_ROM)
             p->regs = calloc(d->size / 4, sizeof(uint32_t));
         arm_register_io(cpu, d->base, d->size, page_read, page_write, p);
+        if (d->nonbuf)
+            arm_register_io(cpu, d->base | 0x20000000u, d->size,
+                            page_read, page_write, p);
     }
 
     soc->pg_ioc = find_page(soc, "IOC");
@@ -1445,6 +1489,8 @@ static void cc2650_soc_init(arm_platform_t *plat) {
     soc->mac_15_4[0] = 0x00000001u;
     soc->mac_15_4[1] = 0x00124B00u;
     fcfg1_init(soc);
+
+    cc2650_rfc_init(&soc->rfc, soc);
 
     plat->host.cpu = cpu;
     soc_reset_state(soc, true);

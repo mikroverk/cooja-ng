@@ -13,6 +13,7 @@
 #define CC2650_SOC_H
 
 #include "arm_platform.h"
+#include "cc2650_rfc.h"
 
 /* --- Memory map (TRM SWCU117I, "Memory Map"; driverlib inc/hw_memmap.h) --- */
 #define CC2650_ROM_BASE         0x10000000u
@@ -33,6 +34,10 @@
 #define CC2650_IRQ_UART0          5   /* INT_UART0_COMB = 21 */
 #define CC2650_IRQ_AON_GPIO_EDGE  0   /* INT_AON_GPIO_EDGE = 16 */
 #define CC2650_IRQ_WDT            14  /* INT_WDT_IRQ = 30 */
+#define CC2650_IRQ_RFC_CPE_1      2   /* INT_RFC_CPE_1 = 18 */
+#define CC2650_IRQ_RFC_CPE_0      9   /* INT_RFC_CPE_0 = 25 */
+#define CC2650_IRQ_RFC_HW_COMB   10   /* INT_RFC_HW_COMB = 26 */
+#define CC2650_IRQ_RFC_CMD_ACK   11   /* INT_RFC_CMD_ACK = 27 */
 
 /* Number of general-purpose DIOs (SoC has 32 DIOs but 31 GPIOs). */
 #define CC2650_NUM_DIO          31
@@ -162,6 +167,7 @@ typedef struct cc2650_soc {
     cc2650_osc_t    osc;
     cc2650_uart_t   uart0;
     cc2650_wdt_t    wdt;
+    cc2650_rfc_t    rfc;
 
     /* GPIO (DIO0..30) + IOC IOCFG mirror. */
     cc2650_gpio_t   gpio;
@@ -178,6 +184,18 @@ static inline cc2650_soc_t *arm_platform_cc2650(arm_platform_t *plat) {
     return (plat && plat->config && plat->config->soc_ops == &cc2650_soc_ops)
            ? (cc2650_soc_t *)plat->soc : NULL;
 }
+
+/* Services the RF core model (cc2650_rfc.c) takes from the SoC. */
+int64_t cc2650_live_ns(cc2650_soc_t *soc);
+int64_t cc2650_rtc_ns_at(cc2650_soc_t *soc, int64_t live_ns);   /* ns on the AON RTC */
+void    cc2650_schedule_at(cc2650_soc_t *soc, cpu_event_t *ev, int64_t fire_ns);
+void    cc2650_cancel(cc2650_soc_t *soc, cpu_event_t *ev);
+void    cc2650_irq(cc2650_soc_t *soc, int irq);
+bool    cc2650_rfc_domain_on(cc2650_soc_t *soc);
+
+/* A trace env variable's level, read once into *cache (start it at -1):
+ * unset 0, set but empty 1, else its number. */
+int     cc2650_env_level(int *cache, const char *name);
 
 /* Seed the IEEE 802.15.4 address the factory config reports (FCFG1
  * MAC_15_4_0/1). Contiki builds its EUI-64 from it unless CCFG overrides. */
