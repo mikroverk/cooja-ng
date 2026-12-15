@@ -70,7 +70,8 @@
 #include <errno.h>
 #include <signal.h>
 
-#define MAX_NODES 128
+#include "sim_limits.h"
+#define MAX_NODES SIM_MAX_NODES
 #define TIME_STEP_NS      1000000LL  /* 1ms in nanoseconds */
 #define DEFAULT_SIM_MS    20000      /* 20 seconds of simulated time */
 #define MS_TO_NS          1000000LL
@@ -2587,7 +2588,7 @@ int run_mixed_multinode_test(int argc, char **argv) {
     /* Zero-initialised: `-d` and `--seed` write into it before (or without)
      * a JSON config being loaded, and several consumers below read
      * config.seed / config.startup_delay_ms on the no-config path too. */
-    sim_normalized_config_t config;
+    static sim_normalized_config_t config;  /* ~1.6 MB at SIM_MAX_NODES; cleared below */
     memset(&config, 0, sizeof(config));
     int config_loaded = 0;
     /* --seed N: overrides the config's (or .csc's) seed.  Cooja's
@@ -3197,7 +3198,7 @@ sim_restart:
     sync_node_channels();
 
     /* Initialize test engine if config has test section */
-    js_test_engine_t js_engine;
+    static js_test_engine_t js_engine;  /* js_test_init clears it */
     bool use_js_engine = false;
 
     if (config_loaded && config.has_js_script) {
@@ -3824,6 +3825,18 @@ sim_restart:
                 if (at > sim_ns && at < max_ns)
                     max_ns = at;
             }
+            /* Land on the script's TIMEOUT too, as Cooja does (its timeout
+             * is an event of its own).  The check below runs once per step,
+             * and steps go from event to event: with no mote event at the
+             * TIMEOUT instant, the callback ran at the next one -- for a
+             * 10-node RPL network at the end of the 10 ms margin, so every
+             * 60 s test ended at 60.010 s. */
+            if (use_js_engine && js_engine.finished == 0 &&
+                js_engine.timeout_us > 0) {
+                int64_t at = js_engine.timeout_us * 1000LL;
+                if (at > sim_ns && at < max_ns)
+                    max_ns = at;
+            }
             if (next_event <= sim_ns) {
                 /* Events are still due at the current instant — a pause or a
                  * `step` budget stopped the pump mid-slice.  Finish them
@@ -4233,9 +4246,21 @@ sim_restart:
     if ((wall_timeout_hit && !ui_test_verdict_noted) ||
         shell_svc.wall_timeout_hit)
         test_exit_code = SHELL_EXIT_WALL_TIME;
-    /* Under --shell the run length is whatever the user ran, not -t. */
-    int simulated_ms = (shell_enabled || script_path)
-                       ? (int)((sim_ns - sim_start_ns) / MS_TO_NS) : sim_ms;
+    /* The time actually simulated, not the configured length: under --shell
+     * the run is whatever the user ran, and a test script's TIMEOUT replaces
+     * the config's timeout_ms (both as in Cooja), so sim_ms can be either
+     * longer or shorter than the run.  v0.3.0 printed sim_ms here, and a
+     * 60 s run of a config with timeout_ms: 1 reported "Simulated time: 1 ms".
+     * A test's TIMEOUT and verdict are on the simulation clock, as in Cooja,
+     * so a run with a test reports the clock (the time in its TEST PASSED
+     * line); -t counts from the end of boot, so other runs report that. */
+    bool test_run = use_js_engine || (config_loaded && config.has_test);
+    int simulated_ms = (int)((test_run ? sim_ns : sim_ns - sim_start_ns) / MS_TO_NS);
+    /* --save-config keeps the configured length: a reload must run what
+     * this run was set to run, not stop where its test happened to end.
+     * Under --shell the run is whatever the user ran. */
+    int save_ms = (shell_enabled || script_path)
+                  ? (int)((sim_ns - sim_start_ns) / MS_TO_NS) : sim_ms;
 
     /* JS test engine results */
     if (use_js_engine) {
@@ -4255,8 +4280,8 @@ sim_restart:
 
     /* Snapshot of what ran, not of what was loaded (save_live_config). */
     if (save_config_path &&
-        save_live_config(save_config_path,
-                         simulated_ms > 0 ? simulated_ms : sim_ms, sim_ns, 0) != 0)
+        save_live_config(save_config_path, save_ms > 0 ? save_ms : sim_ms,
+                         sim_ns, 0) != 0)
         test_exit_code = 1;
     pcap_service_close(&pcap_svc);
     extern void msp430_timer_dump_ccr_counts(void);

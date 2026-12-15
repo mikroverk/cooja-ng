@@ -167,6 +167,11 @@ def check_unknown_features(root, sim):
         mt_class = (mt.text or "").strip()
         if mt_class and mt_class not in KNOWN_MOTE_TYPE_CLASSES:
             errors.append(f"unsupported mote type class '{mt_class}'")
+        if not ((mt.findtext("source") or "").strip() or
+                (mt.findtext("firmware") or "").strip()):
+            desc = (mt.findtext("description") or mt_class or "?").strip()
+            errors.append(f"mote type '{desc}' names neither a <source> "
+                          f"nor a <firmware>")
         for mi in mt.iter("moteinterface"):
             mi_class = (mi.text or "").strip()
             if mi_class and mi_class not in KNOWN_MOTE_INTERFACES:
@@ -497,6 +502,19 @@ def local_firmware_files(directory):
             and not is_shipped_firmware(os.path.join(directory, n))]
 
 
+def prebuilt_firmware(mt, csc_dir, contiki_dir):
+    """The firmware a mote type names directly (<firmware>, as Cooja writes
+    for a Sky or Z1 type created from a prebuilt ELF), as an absolute path
+    with Cooja's placeholders replaced; None if it has no <firmware>.  A
+    type with <source> is built from it instead, and its <firmware> (Cooja
+    writes one there too) names Cooja's own build output."""
+    elem = mt.find("firmware")
+    if elem is None or not (elem.text or "").strip():
+        return None
+    path = resolve_source(elem.text.strip(), csc_dir, contiki_dir)
+    return path if path.startswith("[") else os.path.abspath(path)
+
+
 def find_firmware(target_firmware_dir, name, build_target):
     """The existing firmware file for `name`, or None."""
     exts = []
@@ -569,8 +587,14 @@ def extract_nodes(sim_elem, csc_dir, firmware_dir, contiki_dir=None):
         elif fw_name:
             fallback_ext = "." + build_target if build_target else ".cc2538dk"
             fw_path = fw_name + fallback_ext
+        elif prebuilt_firmware(mt, csc_dir, contiki_dir):
+            # No source: Cooja loads this file as it is, so do the same.
+            # It used to read as "unknown.cc2538dk", which fails to load.
+            fw_path = prebuilt_firmware(mt, csc_dir, contiki_dir)
         else:
-            fw_path = "unknown.cc2538dk"
+            # check_features refused this already; --lax gets a name that
+            # says what is missing rather than one that looks like a board.
+            fw_path = "missing-firmware"
 
         for mote_elem in mt.findall("mote"):
             node = {"firmware": fw_path}

@@ -52,7 +52,7 @@ int run_config_convert(int argc, char **argv) {
         fprintf(stderr, "Usage: test_runner config-convert <in.{json,yaml}> <out.yaml>\n");
         return 1;
     }
-    sim_normalized_config_t cfg;
+    static sim_normalized_config_t cfg;  /* sim_config_load clears it */
     if (sim_config_load(&cfg, argv[0]) != 0) return 1;
     char header[512];
     snprintf(header, sizeof(header), "converted from %s by cooja-ng %s", argv[0], CSIM_VERSION);
@@ -115,7 +115,9 @@ static int compare(const sim_normalized_config_t *a, const sim_normalized_config
           (!a->js_script_inline || strcmp(a->js_script_inline, b->js_script_inline) == 0),
           "js_script_inline");
     /* and everything else, bitwise, with the lifted fields blanked */
-    sim_normalized_config_t ca = *a, cb = *b;
+    /* static: two configs are ~4 MB at SIM_MAX_NODES, too much for a stack */
+    static sim_normalized_config_t ca, cb;
+    ca = *a; cb = *b;
     blank_lifted(&ca); blank_lifted(&cb);
     CHECK(memcmp(&ca, &cb, sizeof(ca)) == 0, "remaining fields (bitwise)");
     return bad;
@@ -176,7 +178,7 @@ int run_config_roundtrip(int argc, char **argv) {
     for (int i = 0; i < argc; i++) {
         const char *path = argv[i];
         int bad = 0;
-        sim_normalized_config_t a, b, c;
+        static sim_normalized_config_t a, b, c;  /* ~2 MB each; loads clear them */
         memset(&a, 0, sizeof(a)); memset(&b, 0, sizeof(b)); memset(&c, 0, sizeof(c));
         if (sim_config_load(&a, path) != 0) { printf("  FAIL %s: does not load\n", path); failed++; continue; }
         if (write_to(&a, p1, NULL) != 0)     { printf("  FAIL %s: write\n", path); failed++; sim_config_free(&a); continue; }
@@ -221,7 +223,7 @@ int run_config_reject(int argc, char **argv) {
      * renamed fixture would pass. */
     if (argc == 0) { printf("  FAIL: no configs given\n"); failed++; }
     for (int i = 0; i < argc; i++) {
-        sim_normalized_config_t cfg;
+        static sim_normalized_config_t cfg;  /* sim_config_load clears it */
         fprintf(stderr, "--- %s ---\n", argv[i]);
         if (access(argv[i], R_OK) != 0) {
             printf("  FAIL %s: no such file\n", argv[i]);
@@ -294,6 +296,111 @@ int run_config_depth(int argc, char **argv) {
             }
         }
     }
+    printf("\n--- Results: %d passed, %d failed ---\n", passed, failed);
+    return failed;
+}
+
+/* config-node-limit: every per-node table is sized by SIM_MAX_NODES
+ * (sim_limits.h).  A config with exactly that many nodes must load whole, in
+ * both node forms (an explicit list, and one entry with `count:`), and one
+ * more must be refused -- not cut off: v0.3.0 printed "too many nodes" and
+ * went on with the first 128, so a 200-node scenario silently simulated 128.
+ * The radio medium must take the full count too. */
+#include "radio_medium.h"
+
+static int write_limit_config(const char *path, int total, int counted,
+                              const char *fw_server, const char *fw_client) {
+    FILE *f = fopen(path, "w");
+    if (!f) return -1;
+    if (counted) {
+        fprintf(f, "version: 2\ntitle: limit\nmote_types:\n"
+                   "  - { name: server, firmware: %s }\n"
+                   "  - { name: client, firmware: %s }\n"
+                   "nodes:\n"
+                   "  - { type: server, id: 1, x: 0, y: 0 }\n"
+                   "  - { type: client, id: 2, count: %d, layout: line, spacing: 10, x: 10, y: 0 }\n",
+                fw_server, fw_client, total - 1);
+    } else {
+        fprintf(f, "{\"title\": \"limit\", \"nodes\": [");
+        for (int i = 0; i < total; i++)
+            fprintf(f, "%s{\"id\": %d, \"x\": %d, \"y\": 0, \"firmware\": \"%s\"}",
+                    i ? ", " : "", i + 1, 10 * i, i ? fw_client : fw_server);
+        fprintf(f, "]}\n");
+    }
+    return fclose(f);
+}
+
+int run_config_node_limit(int argc, char **argv);
+int run_config_node_limit(int argc, char **argv) {
+    (void)argc; (void)argv;
+    int failed = 0, passed = 0;
+    printf("=== Node limit: %d nodes load whole, %d are refused ===\n",
+           SIM_MAX_NODES, SIM_MAX_NODES + 1);
+    char srv[PATH_MAX], cli[PATH_MAX];
+    if (!realpath("firmware/sky/udp-server.sky", srv) ||
+        !realpath("firmware/sky/udp-client.sky", cli)) {
+        printf("  FAIL: run from the repository root (firmware/sky/ not found)\n");
+        return 1;
+    }
+    char dir[] = "/tmp/csim_node_limit_XXXXXX";
+    if (!mkdtemp(dir)) { printf("  FAIL: mkdtemp\n"); return 1; }
+    static const struct { int extra, counted; } cases[] = {
+        { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        int total = SIM_MAX_NODES + cases[i].extra;
+        const char *form = cases[i].counted ? "YAML count" : "JSON list";
+        char path[PATH_MAX];
+        snprintf(path, sizeof(path), "%s/limit-%zu.%s", dir, i,
+                 cases[i].counted ? "yaml" : "json");
+        if (write_limit_config(path, total, cases[i].counted, srv, cli) != 0) {
+            printf("  FAIL %s %d: cannot write %s\n", form, total, path);
+            failed++;
+            continue;
+        }
+        static sim_normalized_config_t cfg;  /* sim_config_load clears it */
+        int rc = sim_config_load(&cfg, path);
+        if (cases[i].extra == 0) {
+            if (rc == 0 && cfg.node_count == total) {
+                printf("  PASS %s: %d nodes loaded\n", form, total);
+                passed++;
+            } else {
+                printf("  FAIL %s: %d nodes: %s\n", form, total,
+                       rc ? "refused" : "loaded, but node_count is wrong");
+                failed++;
+            }
+        } else {
+            if (rc != 0) {
+                printf("  PASS %s: %d nodes refused\n", form, total);
+                passed++;
+            } else {
+                printf("  FAIL %s: %d nodes loaded as %d, must be refused\n",
+                       form, total, cfg.node_count);
+                failed++;
+            }
+        }
+        if (rc == 0) sim_config_free(&cfg);
+        unlink(path);
+    }
+    rmdir(dir);
+
+    static radio_medium_t rm;
+    radio_medium_init(&rm, SIM_MAX_NODES);
+    radio_medium_configure_udgm(&rm, 50.0, 50.0, 1.0, 1.0);
+    radio_medium_set_position(&rm, SIM_MAX_NODES - 1, 10.0, 0.0);
+    radio_medium_compute_neighbors(&rm);
+    if (rm.node_count == SIM_MAX_NODES &&
+        radio_medium_filter_frame(&rm, SIM_MAX_NODES - 1, 0)) {
+        printf("  PASS radio medium: %d nodes, the last one reaches node 0\n",
+               SIM_MAX_NODES);
+        passed++;
+    } else {
+        printf("  FAIL radio medium: node_count %d, last node %s node 0\n",
+               rm.node_count, "does not reach");
+        failed++;
+    }
+    radio_medium_destroy(&rm);
+
     printf("\n--- Results: %d passed, %d failed ---\n", passed, failed);
     return failed;
 }

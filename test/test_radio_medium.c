@@ -41,7 +41,7 @@ static int failed = 0;
  * and frames between any two nodes — backward-compatible with the
  * pre-medium "all-to-all delivery" behavior. */
 static void test_init_defaults_pass_all(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 4);
 
     ASSERT_EQ(rm.type, RADIO_MEDIUM_NONE, "default type = NONE");
@@ -79,7 +79,7 @@ static void test_init_defaults_pass_all(void) {
 
 /* radio_medium_configure_udgm flips type to UDGM and stores params. */
 static void test_configure_udgm_activates_filter(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -131,7 +131,7 @@ static void test_seed_reproducibility(void) {
 /* set_seed(0) should not freeze the PRNG: implementation falls back to
  * the default seed when a zero seed is passed. */
 static void test_set_seed_zero_falls_back(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 0.5, 1.0);
     radio_medium_set_seed(&rm, 0);
@@ -154,7 +154,7 @@ static void test_set_seed_zero_falls_back(void) {
 /* Two nodes on the same 2.4 GHz channel, distance 0, ratios 1.0
  * -> all bytes pass. */
 static void test_channel_match_passes(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_channel(&rm, 0, 11);
@@ -174,7 +174,7 @@ static void test_channel_match_passes(void) {
  * synchronously on register write. This is the post-refactor behavior;
  * the pre-refactor pin was "passes" with a TSCH-hopping caveat. */
 static void test_within_band_channel_mismatch_drops(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_channel(&rm, 0, 11);
@@ -189,7 +189,7 @@ static void test_within_band_channel_mismatch_drops(void) {
  * gate explicitly returns false when EITHER channel is < 0, so frames
  * pass. Pin this. */
 static void test_channel_unknown_passes(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_channel(&rm, 0, 11);
@@ -207,7 +207,7 @@ static void test_channel_unknown_passes(void) {
 
 /* Sub-GHz (>= 100) vs 2.4 GHz (< 100) -> ALL frames dropped. */
 static void test_cross_band_drops_both_directions(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -233,7 +233,7 @@ static void test_cross_band_drops_both_directions(void) {
 
 /* Two sub-GHz nodes on the same channel-base (100) -> frames pass. */
 static void test_subghz_same_channel_passes(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_channel(&rm, 0, 100);
@@ -246,7 +246,7 @@ static void test_subghz_same_channel_passes(void) {
 /* Two sub-GHz nodes on different sub-GHz channels (100 vs 132) -> frames
  * are now dropped. Same band, mismatched channel — channel gate fires. */
 static void test_subghz_different_channels_drops(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_channel(&rm, 0, 100);
@@ -262,7 +262,7 @@ static void test_subghz_different_channels_drops(void) {
 
 /* Inside tx_range -> bytes pass. */
 static void test_distance_inside_tx_range_passes(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_position(&rm, 0,  0.0, 0.0);
@@ -281,7 +281,7 @@ static void test_distance_inside_tx_range_passes(void) {
  * within-frame branch in filter_byte uses udgm_reception_prob which is
  * 0 for dist > tx_range. Net: all bytes drop. */
 static void test_distance_outside_tx_range_drops(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_position(&rm, 0,  0.0, 0.0);
@@ -301,7 +301,7 @@ static void test_distance_outside_tx_range_drops(void) {
  * (no bytes pass), since UDGM filter_byte is keyed on tx_range only.
  * Pin that. */
 static void test_distance_beyond_interference_drops(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_position(&rm, 0,   0.0, 0.0);
@@ -321,7 +321,7 @@ static void test_distance_beyond_interference_drops(void) {
  * exactly the range: two Sky nodes 30 m apart with tx_range 30 never
  * exchanged a frame although each was in the other's neighbour list. */
 static void test_distance_exact_tx_range_boundary(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_position(&rm, 0,  0.0, 0.0);
@@ -345,7 +345,7 @@ static void test_distance_exact_tx_range_boundary(void) {
 /* Just outside tx_range (and interference_range == tx_range, so not an
  * interference neighbour either): nothing passes, on any path. */
 static void test_distance_just_outside_tx_range_drops(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 50.0, 1.0, 1.0);
     radio_medium_set_position(&rm, 0,  0.0, 0.0);
@@ -364,7 +364,7 @@ static void test_distance_just_outside_tx_range_drops(void) {
 /* A zero range reaches no one, even a receiver at the sender's position
  * (dist 0 <= range 0 must not let the preamble through). */
 static void test_zero_tx_range_reaches_no_one(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 0.0, 0.0, 1.0, 1.0);
     radio_medium_set_position(&rm, 0, 10.0, 10.0);
@@ -382,7 +382,7 @@ static void test_zero_tx_range_reaches_no_one(void) {
  * (Cooja UDGM).  Exercises all three power-scaled policy sites + the
  * power_max==0 "full range" sentinel. */
 static void test_power_scales_range(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_position(&rm, 0,  0.0, 0.0);
@@ -435,7 +435,7 @@ static void test_power_scales_range(void) {
  * Each node has 2 axis-neighbors (dist 30) plus 1 diagonal
  * (dist sqrt(1800) ≈ 42.4) — all 3 within tx_range=50. */
 static void test_compute_neighbors_4node_square(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 4);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -479,7 +479,7 @@ static void test_compute_neighbors_4node_square(void) {
 /* success_ratio_tx = 0.5 with a fixed seed yields a deterministic
  * win/loss pattern across repeated frame-level calls. */
 static void test_frame_loss_deterministic_with_seed(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 0.5, 1.0);
     radio_medium_set_seed(&rm, 0xCAFEBABE);
@@ -505,7 +505,7 @@ static void test_frame_loss_deterministic_with_seed(void) {
  * A more telling test is at non-zero distance, where ratio_rx becomes
  * a true distance-attenuated success knob. */
 static void test_rx_ratio_attenuates_with_distance(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     /* tx_range 100 so dist 50 -> ratio = 0.25, prob = 1 - 0.25*0.5 = 0.875. */
     radio_medium_configure_udgm(&rm, 100.0, 200.0, 1.0, 0.5);
@@ -545,7 +545,7 @@ static void test_rx_ratio_attenuates_with_distance(void) {
  * = 0.5 across one frame's worth of bytes — they must ALL agree (no
  * mixed pass/drop within a single frame). */
 static void test_per_frame_cache_consistent_within_frame(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 0.5, 1.0);
     radio_medium_set_seed(&rm, 0xABCD1234);
@@ -581,7 +581,7 @@ static void test_per_frame_cache_consistent_within_frame(void) {
  * (dist 0 < tx_range -> pass). After SFD (which itself is the SFD-byte
  * trigger), bytes belong to the tracked frame and drop. */
 static void test_zero_tx_ratio_drops_all_data_bytes(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 0.0, 1.0);
 
@@ -613,7 +613,7 @@ static void test_zero_tx_ratio_drops_all_data_bytes(void) {
  * IEEE 802.15.4 byte sequence and bumps frame_id once per frame. Drive
  * filter_byte and inspect rm.frame_track[sender] directly. */
 static void test_frame_tracker_802154_state_progression(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     /* Use UDGM so the tracker actually runs (NONE short-circuits). */
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
@@ -653,7 +653,7 @@ static void test_frame_tracker_802154_state_progression(void) {
 /* Bytes with no preamble pattern (e.g. 0xAA stream) do NOT advance the
  * IEEE 802.15.4 state machine past IDLE/PREAMBLE-aborted. */
 static void test_frame_tracker_802154_no_preamble(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     frame_tracker_t *ft = &rm.frame_track[0][0];
@@ -670,7 +670,7 @@ static void test_frame_tracker_802154_no_preamble(void) {
 
 /* A new SFD after a complete frame increments frame_id again. */
 static void test_frame_tracker_802154_two_frames(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     frame_tracker_t *ft = &rm.frame_track[0][0];
@@ -696,7 +696,7 @@ static void test_frame_tracker_802154_two_frames(void) {
 /* set_channel(>= SUBGHZ_BASE) flips the tracker's profile to 802.15.4g.
  * Then a 4×0x55 preamble + the 32-bit sync word triggers FRAME_PHR_LO. */
 static void test_frame_tracker_802154g_state_progression(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_channel(&rm, 0, RADIO_MEDIUM_SUBGHZ_CHANNEL_BASE);
@@ -744,7 +744,7 @@ static void test_frame_tracker_802154g_state_progression(void) {
 /* TI prop mode (CC13x2): 24-bit sync 0x55904E, and the PHR length already
  * counts the CRC, so the frame ends on its last counted byte. */
 static void test_frame_tracker_802154g_ti_prop_length(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     radio_medium_set_channel(&rm, 0, RADIO_MEDIUM_SUBGHZ_CHANNEL_BASE);
@@ -767,7 +767,7 @@ static void test_frame_tracker_802154g_ti_prop_length(void) {
 /* Per-frame loss caching also applies to sub-GHz frames: with
  * tx_ratio=0 every payload byte of a sub-GHz frame must drop. */
 static void test_frame_tracker_802154g_per_frame_cache(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 0.0, 1.0);
     radio_medium_set_channel(&rm, 0, RADIO_MEDIUM_SUBGHZ_CHANNEL_BASE);
@@ -801,7 +801,7 @@ static void test_frame_tracker_802154g_per_frame_cache(void) {
 
 /* set_channel that crosses bands resets the tracker. */
 static void test_set_channel_band_change_resets_tracker(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -826,7 +826,7 @@ static void test_set_channel_band_change_resets_tracker(void) {
  * ==================================================================== */
 
 static void test_rssi_none_returns_default(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     /* Even with weird positions, NONE returns the documented -50. */
     radio_medium_set_position(&rm, 0,    0.0,    0.0);
@@ -836,7 +836,7 @@ static void test_rssi_none_returns_default(void) {
 }
 
 static void test_rssi_udgm_linear(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 100.0, 200.0, 1.0, 1.0);
 
@@ -868,7 +868,7 @@ static void test_rssi_udgm_linear(void) {
  * path in start_new_frame only iterates 0..node_count, which is 0 here
  * so it's a no-op.) */
 static void test_zero_nodes_no_crash(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 0);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     /* These should return some value without segfaulting. */
@@ -880,7 +880,7 @@ static void test_zero_nodes_no_crash(void) {
 
 /* node_count == 1 with sender == receiver: pin current behavior. */
 static void test_self_send_pins_current_behavior(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 1);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
     /* Sender == receiver, both at (0,0) — distance 0, prob 1.0. The
@@ -894,7 +894,7 @@ static void test_self_send_pins_current_behavior(void) {
 
 /* set_position bounds: out-of-range node index is silently ignored. */
 static void test_set_position_bounds(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_set_position(&rm, -1, 99.0, 99.0);                     /* ignored */
     radio_medium_set_position(&rm, RADIO_MEDIUM_MAX_NODES, 99.0, 99.0); /* ignored */
@@ -914,7 +914,7 @@ static void test_set_position_bounds(void) {
 /* Two-radio Firefly node: cc2538_rfcore on slot 0 (2.4 GHz) + cc1200 on
  * slot 1 (sub-GHz). Registering both must not cross-contaminate. */
 static void test_multiradio_register_two_radios_independent(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -947,7 +947,7 @@ static void test_multiradio_register_two_radios_independent(void) {
  * a Firefly node 1 (same), bytes from slot 0 must reach slot 0, slot 1
  * must reach slot 1, and cross-slot delivery must drop. */
 static void test_multiradio_per_radio_dispatch(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -976,7 +976,7 @@ static void test_multiradio_per_radio_dispatch(void) {
 /* Changing one radio's channel must not affect the other on the same
  * node. */
 static void test_multiradio_channel_change_isolation(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1011,7 +1011,7 @@ static void test_multiradio_channel_change_isolation(void) {
 /* Spectrum mismatch on the same channel index is still a drop (CC1200
  * channel 5 is not the same as cc2538 channel 5). */
 static void test_multiradio_spectrum_mismatch_same_channel_drops(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1028,7 +1028,7 @@ static void test_multiradio_spectrum_mismatch_same_channel_drops(void) {
 
 /* RX-disabled receiver: even when band + channel match, no delivery. */
 static void test_rx_disabled_receiver_drops(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1055,7 +1055,7 @@ static void test_rx_disabled_receiver_drops(void) {
  * the call — proves channel state is sampled synchronously, not via
  * stale state. */
 static void test_tsch_rapid_hopping_per_byte_match(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1081,7 +1081,7 @@ static void test_tsch_rapid_hopping_per_byte_match(void) {
 /* Cross-radio TSCH: sender's slot 0 hops while slot 1 stays parked.
  * Receiver's slot 1 must continue to deliver even when slot 0 mismatches. */
 static void test_tsch_hop_one_radio_other_unaffected(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1120,7 +1120,7 @@ static void test_tsch_hop_one_radio_other_unaffected(void) {
  * between two filter calls flips the delivery decision immediately,
  * with no inflight-frame caching that could mask the new channel. */
 static void test_native_mid_tick_channel_change_honored(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1187,7 +1187,7 @@ static void test_native_mid_tick_channel_change_honored(void) {
  * n, ch) must continue to work unchanged. The legacy API forwards to
  * slot 0 and auto-registers the appropriate spectrum. */
 static void test_legacy_set_channel_auto_registers_24ghz(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1203,7 +1203,7 @@ static void test_legacy_set_channel_auto_registers_24ghz(void) {
 }
 
 static void test_legacy_set_channel_auto_registers_subghz(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1219,7 +1219,7 @@ static void test_legacy_set_channel_auto_registers_subghz(void) {
 /* Legacy single-radio API drops on within-band channel mismatch — same
  * post-refactor enforcement as the per-radio API. */
 static void test_legacy_single_radio_channel_mismatch_drops(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1236,7 +1236,7 @@ static void test_legacy_single_radio_channel_mismatch_drops(void) {
  * radio_medium_set_channel call must keep slot 0's channel in sync
  * with the legacy alias (no drift). */
 static void test_legacy_alias_stays_in_sync(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 1);
 
     radio_medium_register_radio(&rm, 0, 0, RADIO_SPECTRUM_2_4GHZ_15_4);
@@ -1256,7 +1256,7 @@ static void test_legacy_alias_stays_in_sync(void) {
 /* Per-radio frame trackers don't share state. Driving a 2.4 GHz preamble
  * on slot 0 must not advance slot 1's 802.15.4g sync-word matcher. */
 static void test_per_radio_frame_trackers_are_independent(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1284,7 +1284,7 @@ static void test_per_radio_frame_trackers_are_independent(void) {
  * reset the tracker mid-frame (so a redundant chip-driver init call
  * doesn't drop in-flight bytes). */
 static void test_register_same_spectrum_is_noop(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1312,7 +1312,7 @@ static void test_register_same_spectrum_is_noop(void) {
  * register_radio (only set_channel) still get the legacy cross-band
  * check based on channel value vs RADIO_MEDIUM_SUBGHZ_CHANNEL_BASE. */
 static void test_unregistered_radio_falls_back_to_channel_heuristic(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1333,7 +1333,7 @@ static void test_unregistered_radio_falls_back_to_channel_heuristic(void) {
  * cc2538dk (slot 1 unregistered). Slot 0 keeps the legacy "unregistered
  * receiver allows everything" semantic for backward compat. */
 static void test_nonzero_slot_drops_unregistered_receiver(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 
@@ -1364,7 +1364,7 @@ static void test_nonzero_slot_drops_unregistered_receiver(void) {
  * spectrum gate falls back to the channel-heuristic and pairs based on
  * channel range. Useful as a safety net during partial migrations. */
 static void test_partial_registration_pairs_via_channel(void) {
-    radio_medium_t rm;
+    static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
     radio_medium_configure_udgm(&rm, 50.0, 100.0, 1.0, 1.0);
 

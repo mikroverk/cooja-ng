@@ -24,7 +24,8 @@ extern "C" {
 
 struct sim_runtime;
 
-#define SIM_RADIO_BUS_MAX_NODES 128
+#include "sim_limits.h"
+#define SIM_RADIO_BUS_MAX_NODES SIM_MAX_NODES
 
 /* RF byte buffer for deferred delivery */
 #define RF_BUF_SIZE 4096

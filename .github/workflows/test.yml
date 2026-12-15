@@ -62,11 +62,12 @@ jobs:
         run: |
           ./build/test_runner fwvar
           node tools/check-overlay-editor.mjs
-      - name: Config loader (refusals, round trip, nesting depth)
+      - name: Config loader (refusals, round trip, nesting depth, node limit)
         run: |
           ./build/test_runner config-reject test/configs/invalid/*
           ./build/test_runner config-roundtrip configs/*.json configs/*.yaml examples/*.yaml test/configs/*.yaml
           ./build/test_runner config-depth
+          ./build/test_runner config-node-limit
       # The dry run works on a copy of the CPU and an SRAM overlay; the
       # catch-up runs exact instruction counts (docs/idle-skip.md).
       - name: Idle-loop skipping (detector, and OpenThread off vs on for 6 s)
@@ -748,6 +749,8 @@ jobs:
         run: ./build/test_runner config-reject test/configs/invalid/*
       - name: Config nesting cap (YAML and JSON agree at 1000 levels; 200000 refused, not a crash)
         run: ./build/test_runner config-depth
+      - name: Node limit (SIM_MAX_NODES nodes load whole, one more is refused, not cut off)
+        run: ./build/test_runner config-node-limit
       - name: Config JSON <-> YAML equivalence (chain-4node-sky, JS hello)
         run: |
           tools/check-config-equivalence.sh configs/chain-4node-sky-v2.json configs/chain-4node-sky.yaml

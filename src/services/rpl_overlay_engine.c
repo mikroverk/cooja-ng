@@ -10,7 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_NODES      128                 /* SIM_EQ_MAX_NODES */
+#include "sim_limits.h"
+#define MAX_NODES      SIM_MAX_NODES
 #define REFRESH_NS     500000000LL         /* rebuild at most every 500 ms */
 #define CONTIKI_ROOT_RANK 128              /* RPL_MIN_HOPRANKINC's default */
 

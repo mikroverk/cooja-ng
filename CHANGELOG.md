@@ -7,7 +7,39 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
 
 ## [Unreleased]
 
+### Changed
+- **Up to 1024 nodes in one simulation, from 128.**  Six tables carried
+  their own limit of 128 (the config, the event queue, the radio medium,
+  the radio bus, the JS test engine and the runner's node table, plus the
+  RPL, Thread and descriptor overlays); they are all sized by
+  `SIM_MAX_NODES` in `include/common/sim_limits.h` now, and a config with
+  more nodes is still a load error.  The radio medium's three per-pair
+  tables moved to the heap so a small simulation does not pay for the
+  larger limit: a 2-node Sky run grows from 16.8 to 19.1 MB resident.
+  200-node CSMA, TSCH and Sky scenarios run whole and deliver what Java
+  Cooja does; 1024 native nodes run.  `config-node-limit` is the test.
+  Node IDs above 255 are now kept whole in the timeline and in the Z1's
+  `node_id` and link address, which kept only the low byte.
+
 ### Fixed
+- **A test script's `TIMEOUT` fires at its time, and the summary reports
+  the time simulated.**  The loop checked the timeout once per step and
+  stepped from event to event, so with no mote event at the `TIMEOUT`
+  instant the callback ran at the next one: a 10-node native RPL test with
+  `TIMEOUT(60000, ...)` ended at 60.010 s, its `time` read 60010000, while
+  Cooja ends it at 60.000 s.  A step now lands on the timeout.  The
+  "Simulated time" line printed the configured `timeout_ms` (or `-t`), not
+  the time run: a test that passed at 18 s reported the full 240 s, and a
+  config with `timeout_ms: 1` whose script set `TIMEOUT(60000)` ran 60 s
+  and reported 1 ms.  It now reports the run, and for a test the same
+  clock as its TEST PASSED line.  `tools/check-baseline.sh` is identical
+  to main apart from that line.
+- **csc2json converts a Sky or Z1 mote type made from a prebuilt ELF.**  A
+  `.csc` type with a `<firmware>` and no `<source>` became
+  `unknown.cc2538dk`, which does not load; the type's own file is used now,
+  as Cooja does.  A type with neither is refused like any other
+  unsupported `.csc` feature.  All 95 Contiki-NG test `.csc` files convert
+  as before (`tools/check-firmware-names.py`, `PrebuiltFirmware`).
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at
   exactly `tx_range` as in range, but the byte filter for bytes outside a
