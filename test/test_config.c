@@ -115,7 +115,9 @@ static int compare(const sim_normalized_config_t *a, const sim_normalized_config
           (!a->js_script_inline || strcmp(a->js_script_inline, b->js_script_inline) == 0),
           "js_script_inline");
     /* and everything else, bitwise, with the lifted fields blanked */
-    sim_normalized_config_t ca = *a, cb = *b;
+    /* static: two configs are ~4 MB at SIM_MAX_NODES, too much for a stack */
+    static sim_normalized_config_t ca, cb;
+    ca = *a; cb = *b;
     blank_lifted(&ca); blank_lifted(&cb);
     CHECK(memcmp(&ca, &cb, sizeof(ca)) == 0, "remaining fields (bitwise)");
     return bad;
@@ -176,7 +178,7 @@ int run_config_roundtrip(int argc, char **argv) {
     for (int i = 0; i < argc; i++) {
         const char *path = argv[i];
         int bad = 0;
-        sim_normalized_config_t a, b, c;
+        static sim_normalized_config_t a, b, c;  /* ~2 MB each; loads clear them */
         memset(&a, 0, sizeof(a)); memset(&b, 0, sizeof(b)); memset(&c, 0, sizeof(c));
         if (sim_config_load(&a, path) != 0) { printf("  FAIL %s: does not load\n", path); failed++; continue; }
         if (write_to(&a, p1, NULL) != 0)     { printf("  FAIL %s: write\n", path); failed++; sim_config_free(&a); continue; }
