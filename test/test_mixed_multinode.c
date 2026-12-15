@@ -3825,6 +3825,18 @@ sim_restart:
                 if (at > sim_ns && at < max_ns)
                     max_ns = at;
             }
+            /* Land on the script's TIMEOUT too, as Cooja does (its timeout
+             * is an event of its own).  The check below runs once per step,
+             * and steps go from event to event: with no mote event at the
+             * TIMEOUT instant, the callback ran at the next one -- for a
+             * 10-node RPL network at the end of the 10 ms margin, so every
+             * 60 s test ended at 60.010 s. */
+            if (use_js_engine && js_engine.finished == 0 &&
+                js_engine.timeout_us > 0) {
+                int64_t at = js_engine.timeout_us * 1000LL;
+                if (at > sim_ns && at < max_ns)
+                    max_ns = at;
+            }
             if (next_event <= sim_ns) {
                 /* Events are still due at the current instant — a pause or a
                  * `step` budget stopped the pump mid-slice.  Finish them
@@ -4234,9 +4246,16 @@ sim_restart:
     if ((wall_timeout_hit && !ui_test_verdict_noted) ||
         shell_svc.wall_timeout_hit)
         test_exit_code = SHELL_EXIT_WALL_TIME;
-    /* Under --shell the run length is whatever the user ran, not -t. */
-    int simulated_ms = (shell_enabled || script_path)
-                       ? (int)((sim_ns - sim_start_ns) / MS_TO_NS) : sim_ms;
+    /* The time actually simulated, not the configured length: under --shell
+     * the run is whatever the user ran, and a test script's TIMEOUT replaces
+     * the config's timeout_ms (both as in Cooja), so sim_ms can be either
+     * longer or shorter than the run.  v0.3.0 printed sim_ms here, and a
+     * 60 s run of a config with timeout_ms: 1 reported "Simulated time: 1 ms".
+     * A test's TIMEOUT and verdict are on the simulation clock, as in Cooja,
+     * so a run with a test reports the clock (the time in its TEST PASSED
+     * line); -t counts from the end of boot, so other runs report that. */
+    bool test_run = use_js_engine || (config_loaded && config.has_test);
+    int simulated_ms = (int)((test_run ? sim_ns : sim_ns - sim_start_ns) / MS_TO_NS);
 
     /* JS test engine results */
     if (use_js_engine) {

@@ -22,6 +22,18 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   `node_id` and link address, which kept only the low byte.
 
 ### Fixed
+- **A test script's `TIMEOUT` fires at its time, and the summary reports
+  the time simulated.**  The loop checked the timeout once per step and
+  stepped from event to event, so with no mote event at the `TIMEOUT`
+  instant the callback ran at the next one: a 10-node native RPL test with
+  `TIMEOUT(60000, ...)` ended at 60.010 s, its `time` read 60010000, while
+  Cooja ends it at 60.000 s.  A step now lands on the timeout.  The
+  "Simulated time" line printed the configured `timeout_ms` (or `-t`), not
+  the time run: a test that passed at 18 s reported the full 240 s, and a
+  config with `timeout_ms: 1` whose script set `TIMEOUT(60000)` ran 60 s
+  and reported 1 ms.  It now reports the run, and for a test the same
+  clock as its TEST PASSED line.  `tools/check-baseline.sh` is identical
+  to main apart from that line.
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at
   exactly `tx_range` as in range, but the byte filter for bytes outside a
