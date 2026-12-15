@@ -531,6 +531,43 @@ class Clean(FakeTree):
         self.assertKept(self.shipped)
 
 
+class PrebuiltFirmware(FakeTree):
+    """A Sky or Z1 mote type made from a prebuilt ELF names only a
+    <firmware>, with no <source> to build.  Cooja loads that file as it is;
+    csc2json used to emit "unknown.cc2538dk" for it, which fails to load."""
+
+    SIM = """<simulation>
+  <motetype>org.contikios.cooja.mspmote.SkyMoteType
+    <description>prebuilt</description>
+    <firmware EXPORT="copy">[CONFIG_DIR]/fw/node.sky</firmware>
+    <mote><interface_config>org.contikios.cooja.mspmote.interfaces.MspMoteID
+      <id>1</id></interface_config></mote>
+  </motetype>
+  <motetype>org.contikios.cooja.mspmote.SkyMoteType
+    <description>empty</description>
+  </motetype>
+</simulation>"""
+
+    def test_firmware_only_type_uses_its_file(self):
+        sim = ET.fromstring(self.SIM)
+        sim.remove(sim.findall("motetype")[1])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            nodes = csc2json.extract_nodes(
+                sim, self.csc_dir,
+                os.path.join(self.csim, "firmware", "cooja"), self.contiki)
+        self.assertEqual([n["firmware"] for n in nodes],
+                         [os.path.join(self.csc_dir, "fw", "node.sky")])
+
+    def test_type_without_source_or_firmware_is_refused(self):
+        sim = ET.fromstring(self.SIM)
+        root = ET.fromstring("<simconf/>")
+        errors = csc2json.check_unknown_features(root, sim)
+        self.assertEqual(
+            [e for e in errors if "neither" in e],
+            ["mote type 'empty' names neither a <source> nor a <firmware>"])
+
+
 FAKE_MAKE = """#!/usr/bin/env python3
 # A make(1) for build-test-firmware.sh: `make ... clean` succeeds and does
 # nothing; a build writes its target under build/<TARGET>/, or fails when

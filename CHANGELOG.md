@@ -34,6 +34,12 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   and reported 1 ms.  It now reports the run, and for a test the same
   clock as its TEST PASSED line.  `tools/check-baseline.sh` is identical
   to main apart from that line.
+- **csc2json converts a Sky or Z1 mote type made from a prebuilt ELF.**  A
+  `.csc` type with a `<firmware>` and no `<source>` became
+  `unknown.cc2538dk`, which does not load; the type's own file is used now,
+  as Cooja does.  A type with neither is refused like any other
+  unsupported `.csc` feature.  All 95 Contiki-NG test `.csc` files convert
+  as before (`tools/check-firmware-names.py`, `PrebuiltFirmware`).
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at
   exactly `tx_range` as in range, but the byte filter for bytes outside a
