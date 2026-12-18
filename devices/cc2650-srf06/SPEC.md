@@ -1,3 +1,4 @@
+
 # Device SPEC — `TI CC2650 on SmartRF06EB`
 
 ## Identity
@@ -121,3 +122,5 @@ Pre-built ELFs that the test harness loads. **Each must have a
 - [x] `./build/test_runner test configs/test-shell-cc2650-srf06.yaml` (console input over UART0)
 - [x] `./build/test_runner test configs/test-nullnet-ieee-cc2650-srf06.yaml` (L5, IEEE 802.15.4 nullnet broadcast)
 - [x] `./build/test_runner test configs/test-rpl-udp-ieee-cc2650-srf06.yaml` (L6, RPL + UDP over IEEE 802.15.4)
+- [x] `./build/test_runner test configs/test-mixed-platform-cc2650-srf06.yaml` (IEEE mode on one DAG with Sky, CC2538, nRF52840 and CC1352R1)
+- [x] Emulated `configs/test-nullnet-ieee-trace-cc2650-srf06.yaml` trace compared 1-for-1 with the real-device trace in `HARDWARE-COMPARISON.md` (identical line sequence, acceptable timing deltas)
