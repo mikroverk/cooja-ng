@@ -324,6 +324,18 @@ tools/ti-simplelink-rom/build-rom.sh --contiki-dir <port> --device cc13x2x7_cc26
 tools/cc13x2-hwcheck/flash.py firmware/cc1352r1-launchpad/hwcheck.cc1352r1-launchpad 10
 tools/cc13x2-hwcheck/flash.py --x7 --serial <SN> ELF 10   # an x7 part (LP-CC1312R7), one probe of several
 
+# TI CC2650 SmartRF06 (CC2650 SoC + RF core model, 2.4 GHz IEEE only).
+# Boot with the null radio, then IEEE 802.15.4: nullnet broadcast and RPL-UDP,
+# which joins a mixed Sky/CC2538/nRF52840/CC1352R1 DAG.
+# CC2650_RFC_TRACE=1 (2 = every RX byte) logs every RF core command, status and frame.
+./build/test_runner test configs/test-boot-cc2650-srf06.yaml                  # L4
+./build/test_runner test configs/test-nullnet-ieee-cc2650-srf06.yaml          # IEEE, L5
+./build/test_runner test configs/test-rpl-udp-ieee-cc2650-srf06.yaml          # IEEE, L6
+./build/test_runner test configs/test-mixed-platform-cc2650-srf06.yaml        # 5 architectures, one DAG
+./build/test_runner test configs/test-shell-cc2650-srf06.yaml                 # UART0: shell over the console
+./build/test_runner test configs/test-button-cc2650-srf06.yaml --script test/scripts/button-cc2650-srf06.cnsh
+                                  # 5 buttons: AON GPIO edge IRQ
+
 # nRF54L15 console input: the Contiki-NG shell example on the DK, driven
 # through the UARTE20 EasyDMA receive path (bytes paced at the baud rate).
 ./build/test_runner test configs/test-shell-nrf54l15-dk.yaml   # ~4s sim

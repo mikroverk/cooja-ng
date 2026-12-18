@@ -2,7 +2,7 @@
 # other 2.4 GHz boards: a Tmote Sky root (MSP430 + CC2420), a CC2538DK
 # (Cortex-M3 + RF Core), an nRF52840-DK (Cortex-M4F + RADIO), a CC1352R1
 # (Cortex-M4F + the TI RF core model in IEEE mode) and the CC2650
-# (Cortex-M4F + the TI RF core model in IEEE mode). Every client
+# (Cortex-M3 + the TI RF core model in IEEE mode). Every client
 # completes UDP round trips through the Sky root, so each radio model's
 # frames, FCS and ACKs are accepted by the others.
 title: "Mixed platforms: Sky + CC2538 + nRF52840 + CC1352R1 + CC2650 (IEEE mode) on one DAG"

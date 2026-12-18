@@ -152,8 +152,6 @@
 /* TODO: estimated timing copied from CC1352. */
 #define RAT_SYNC_NS      31000    /* CMD_SYNC_START/STOP_RAT: one RTC edge */
 /* TODO: estimated timing copied from CC1352. */
-#define TX_START_NS     100000    /* TX ramp before the first preamble bit */
-/* TODO: estimated timing copied from CC1352. */
 #define IEEE_BYTE_NS     32000    /* 2 O-QPSK symbols at 62.5 ksym/s */
 /* TODO: estimated timing copied from CC1352. */
 #define IEEE_TURNAROUND_NS 192000 /* aTurnaroundTime: 12 symbols (802.15.4 PHY) */
@@ -881,11 +879,12 @@ static void ieee_rx_frame(cc2650_rfc_t *rfc) {
         RTRC(rfc, "IEEE RX buffer full (entry 0x%08x status %u)", e, est);
         return;            /* IEEE RX keeps running; the frame is lost */
     }
-    /* Timestamp: the end of the SFD + 50 us, the relation Contiki's CC26xx
-     * correction (RAT_TIMESTAMP_OFFSET -50 us, rf/ieee-mode.c) implies for
-     * this RF core. */
-    int64_t sfd_end = rfc->rx.sync_end_ns;
-    uint32_t ts = rat_at(rfc, sfd_end + 50000);
+    /* Timestamp: the end of the SFD, as-is. Contiki's cc26x0-cc13x0 rf-core
+     * port consumes the reported timestamp without correction
+     * (RAT_TIMESTAMP_OFFSET_2_4_GHZ = 0, rf-core/ieee-mode.c) and rf-core.c
+     * states the reported value already "refers to the end of the SFD"
+     * (captured at SFD-found, adjusted by syncTimeAdjust). */
+    uint32_t ts = rat_at(rfc, rfc->rx.sync_end_ns);
     uint32_t d = entry_data(rfc, e);
     if (lensz == 1) wr8(rfc, d, (uint8_t)total);
     else if (lensz == 2) wr16(rfc, d, (uint16_t)total);
@@ -909,7 +908,10 @@ static void ieee_rx_frame(cc2650_rfc_t *rfc) {
         if (type <= 3) wr8(rfc, o + 1 + (uint32_t)type, (uint8_t)(rd8(rfc, o + 1 + (uint32_t)type) + 1));
     }
     rfc->stat_rx_ok++;
-    raise_cpe(rfc, (crc_ok ? IRQ_RX_OK : IRQ_RX_NOK) | IRQ_RX_ENTRY_DONE);
+    /* RX_OK / RX_NOK / RX_IGNORED are mutually exclusive (TRM Table 23-80):
+     * RX_NOK was raised above on a CRC error, RX_IGNORED above on a filtered-out
+     * frame. Only an accepted frame (CRC OK, bIgnore = 0) raises RX_OK here. */
+    raise_cpe(rfc, (accept ? IRQ_RX_OK : 0) | IRQ_RX_ENTRY_DONE);
     RTRC(rfc, "IEEE RX %d bytes seq %u -> entry 0x%08x%s", n, n > 2 ? m[2] : 0, e,
          accept ? "" : " (ignored)");
 }
