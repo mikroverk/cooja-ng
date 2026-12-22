@@ -3,7 +3,9 @@
 ## test-nullnet-ieee trace (single node)
 
 Each line is prefixed with a timestamp in milliseconds relative to the first log line.
-
+The lines are timestamped by the testbed's UART capture service, so they aren't accurate
+enough to tune the model, but should be accurate enough to verify the simulation look
+realistic.
 
 ```
 0      ieee-mode: init

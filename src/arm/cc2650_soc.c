@@ -18,7 +18,7 @@
 extern const size_t  cc2650_rom_image_size;
 extern const uint8_t cc2650_rom_image[];
 
-/* Cached read of an integer environment variable (CSIM_GPIO_TRACE, ...). */
+/* Cached read of an integer environment variable. */
 int cc2650_env_level(int *cache, const char *name) {
     if (__builtin_expect(*cache < 0, 0)) {
         const char *e = getenv(name);
@@ -68,7 +68,8 @@ typedef struct {
 /* inc/hw_memmap.h.  Each peripheral is its own window: a window the model
  * does not list reads as unmapped (reported under ARM_MMIO_TRACE), which is
  * what we want for an address the firmware touches that the model has not
- * implemented. */
+ * implemented. "nonbuf" marks the windows driverlib reaches through
+ * the non-buffered alias (address | 0x20000000). */
 static const page_desc_t page_descs[] = {
     { CC2650_ROM_BASE,     CC2650_ROM_SIZE,   "ROM",     P_ROM,     false },
     { CC2650_HAPI_PORT,    0x1000,            "HAPI",    P_HAPI,    false },
@@ -153,15 +154,15 @@ int64_t cc2650_rtc_ns_at(cc2650_soc_t *soc, int64_t ns) {
     return el < 0 ? 0 : el;
 }
 
-void    cc2650_schedule_at(cc2650_soc_t *soc, cpu_event_t *ev, int64_t fire_ns) {
+void cc2650_schedule_at(cc2650_soc_t *soc, cpu_event_t *ev, int64_t fire_ns) {
     schedule_at(soc, ev, fire_ns);
 }
-void    cc2650_cancel(cc2650_soc_t *soc, cpu_event_t *ev) {
+void cc2650_cancel(cc2650_soc_t *soc, cpu_event_t *ev) {
     arm_cancel_event(&soc->plat->cpu, ev);
 }
-void    cc2650_irq(cc2650_soc_t *soc, int irq) { irq_raise(soc, irq); }
+void cc2650_irq(cc2650_soc_t *soc, int irq) { irq_raise(soc, irq); }
 static bool rfc_powered(cc2650_soc_t *soc);
-bool    cc2650_rfc_domain_on(cc2650_soc_t *soc) { return rfc_powered(soc); }
+bool cc2650_rfc_domain_on(cc2650_soc_t *soc) { return rfc_powered(soc); }
 
 static uint32_t soc_flash_size(const cc2650_soc_t *soc) {
     return soc->plat->cpu.flash_end - soc->plat->cpu.flash_base;

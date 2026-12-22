@@ -19,7 +19,7 @@ test:
   description: >
     Same scenario as test-nullnet-ieee-cc2650-srf06 but running the
     trace-instrumented firmware, so the node logs carry the extra RF core
-    trace lines for hardware-trace comparison.
+    and MAC trace lines for hardware-trace comparison.
   steps:
     - { wait: "Received 0 from 0012.4b00.0001.0001", node: 2 }
     - { wait: "Received 0 from 0012.4b00.0002.0002", node: 1 }

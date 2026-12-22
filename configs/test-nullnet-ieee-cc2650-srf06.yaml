@@ -1,6 +1,5 @@
 # Two CC2650 SRF06 boards, Contiki-NG nullnet-broadcast over the RF core in
-# IEEE 802.15.4 mode (2.4 GHz, channel 26), firmware built with
-# RF_CONF_MODE=RF_MODE_2_4_GHZ.
+# IEEE 802.15.4 mode (2.4 GHz, channel 26).
 
 version: 2
 title: "CC2650 SRF06: nullnet broadcast, IEEE mode (2.4 GHz)"

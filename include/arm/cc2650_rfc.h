@@ -1,7 +1,7 @@
 /*
  * CC2650 RF core — a command-level model of the radio CPU behind the
- * doorbell (TRM SWRS158 chapter "Radio"; driverlib rf_mailbox.h,
- * rf_common_cmd.h, rf_ieee_cmd.h, rf_data_entry.h).
+ * doorbell (TRM SWCU117I chapter "Radio"; driverlib rf_mailbox.h,
+ * rf_common_cmd.h, rf_ieee_cmd.h, rf_ieee_cmd.h).
  *
  * The host firmware (TI's RF driver under Contiki-NG) never touches radio
  * registers: it hands command structures in RAM to the RF core through
