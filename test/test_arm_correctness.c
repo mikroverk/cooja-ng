@@ -3311,6 +3311,65 @@ static void test_trustzone_nvic_itns(void) {
               arm_read32(&cpu, 0xE000E380));
 }
 
+/* STIR (0xE000EF00): writing an interrupt number pends it, as setting its
+ * ISPR bit would — including the ARMv8-M Non-secure view, which may pend
+ * only Non-secure targeted lines. The model once ignored the register, so
+ * an interrupt pended through it never ran. */
+#define STIR_ADDR    0xE000EF00u
+#define STIR_HANDLER (CODE_BASE + 0x40)
+static void test_nvic_stir(void) {
+    if (verbose) printf("--- NVIC STIR (software trigger interrupt) tests ---\n");
+    arm_cpu_t cpu;
+    setup_arm(&cpu);
+    arm_nvic_t nvic;
+    arm_nvic_init(&nvic, &cpu);
+
+    arm_write32(&cpu, STIR_ADDR, 5);
+    assert_eq("STIR 5: ISPR[0] bit 5", 1u << 5, nvic.ispr[0]);
+    assert_eq("STIR 5: reads back through ISPR", 1u << 5, arm_read32(&cpu, 0xE000E200));
+    arm_write32(&cpu, STIR_ADDR, 291);
+    assert_eq("STIR 291: ISPR[9] bit 3", 1u << 3, nvic.ispr[9]);
+    arm_write32(&cpu, STIR_ADDR, 0x1FF);             /* past NVIC_MAX_IRQ: ignored */
+    assert_eq("STIR 511: ISPR[0] unchanged", 1u << 5, nvic.ispr[0]);
+    assert_eq("STIR is write-only (reads 0)", 0, arm_read32(&cpu, STIR_ADDR));
+    arm_write32(&cpu, 0xE000E280, 1u << 5);          /* ICPR[0] */
+    assert_eq("ICPR clears a STIR-pended IRQ", 0, nvic.ispr[0]);
+
+    /* End to end: STR r1,[r0] with r0 = STIR, r1 = 5, IRQ 5 enabled, takes
+     * the interrupt. */
+    write_flash32(&cpu, ARM_FLASH_BASE + (16 + 5) * 4, STIR_HANDLER | 1);
+    write_thumb16(&cpu, CODE_BASE, 0x6001);          /* STR r1, [r0] */
+    write_thumb16(&cpu, CODE_BASE + 2, 0xBF00);      /* NOP */
+    write_thumb16(&cpu, STIR_HANDLER, 0x4770);       /* BX LR */
+    arm_write32(&cpu, 0xE000E100, 1u << 5);          /* ISER[0] */
+    cpu.reg[ARM_PC] = CODE_BASE;
+    cpu.reg[0] = STIR_ADDR;
+    cpu.reg[1] = 5;
+    arm_step(&cpu, 1);
+    assert_eq("STIR store: IRQ 5 handler entered", STIR_HANDLER, cpu.reg[ARM_PC]);
+    assert_eq("STIR store: IPSR = 16+5", 16 + 5, (int)(cpu.xpsr & 0x1FF));
+    assert_eq("STIR store: IRQ 5 no longer pending", 0, nvic.ispr[0] & (1u << 5));
+    arm_step(&cpu, 1);
+    assert_eq("STIR store: handler returns after the STR", CODE_BASE + 2, cpu.reg[ARM_PC]);
+
+    /* ARMv8-M: in the Non-secure view STIR reaches only lines ITNS gives
+     * to Non-secure; the 0xE002E000 alias is that view for Secure code. */
+    memset(nvic.ispr, 0, sizeof nvic.ispr);
+    cpu.tz_enabled = true;
+    nvic.itns[0] = 1u << 7;
+    cpu.secure = false;
+    arm_write32(&cpu, STIR_ADDR, 6);
+    assert_eq("NS STIR: Secure-targeted IRQ 6 not pended", 0, nvic.ispr[0] & (1u << 6));
+    arm_write32(&cpu, STIR_ADDR, 7);
+    assert_eq("NS STIR: NS-targeted IRQ 7 pended", 1u << 7, nvic.ispr[0] & (1u << 7));
+    cpu.secure = true;
+    arm_write32(&cpu, 0xE002EF00, 8);
+    assert_eq("Secure via NS alias: Secure IRQ 8 not pended", 0, nvic.ispr[0] & (1u << 8));
+    arm_write32(&cpu, STIR_ADDR, 8);
+    assert_eq("Secure STIR: Secure IRQ 8 pended", 1u << 8, nvic.ispr[0] & (1u << 8));
+    arm_cpu_destroy(&cpu);
+}
+
 /* The release's skip is spent only by a retired instruction: a breakpoint
  * on a load the bus refuses (precise BusFault, the instruction undone)
  * keeps it, so the handler's return to the same pc does not re-hit. */
@@ -4208,6 +4267,7 @@ int run_arm_correctness_tests(int v) {
     test_trustzone_transitions();
     test_trustzone_secure_exception();
     test_trustzone_nvic_itns();
+    test_nvic_stir();
     test_debug_halt_holds_irqs();
     test_trustzone_instrumentation();
     test_trustzone_blxns();
