@@ -138,12 +138,6 @@ typedef struct native_node {
     /* RF frame callback (for native-to-native frame delivery) */
     void (*rf_frame_callback)(void *user_data, const uint8_t *frame, int len);
     void *rf_frame_callback_data;
-
-    /* Yield callback: called between ticks when simProcessRunValue==1
-     * (firmware is in RTIMER_BUSYWAIT_UNTIL). Allows the outer simulation
-     * loop to deliver pending RF frames to this node so ACKs arrive. */
-    void (*yield_callback)(void *user_data);
-    void *yield_callback_data;
 } native_node_t;
 
 /* --- Public API --- */
@@ -164,9 +158,6 @@ int64_t native_node_etimer_expiry_ns(const native_node_t *node);
 /* Destroy a native node: dlclose, remove temp file */
 void native_node_destroy(native_node_t *node);
 
-/* Step the node forward until target_ns (calls cooja_tick as needed) */
-void native_step_until_ns(native_node_t *node, int64_t target_ns);
-
 /* Check and drain log output (calls log_callback for each byte) */
 void native_check_log_output(native_node_t *node);
 
@@ -186,9 +177,6 @@ void native_radio_mark_busy(native_node_t *node, int64_t end_ns);
  * transmission reaches it, at the floor otherwise. */
 int native_radio_signal_strength(const native_node_t *node, int64_t now_ns);
 int64_t native_rx_next_end_ns(const native_node_t *node);
-
-/* Return the next time the node needs to wake up (ns), INT64_MAX if idle */
-int64_t native_next_wakeup_ns(const native_node_t *node);
 
 /* Feed a byte from an emulated radio's byte stream into the reassembler.
  * air_ns is the byte's air time on the bus's clock: the SFD stamps the

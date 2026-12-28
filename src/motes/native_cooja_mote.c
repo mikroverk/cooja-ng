@@ -8,9 +8,7 @@
  * substitutions: slot-indexed helpers take the node pointer,
  * native_had_tx[]/native_exec_had_tx globals become node fields,
  * `verbose` reads *env->verbose, and the TSCH channel push goes
- * through env->native_channel_sync.  The yield callback stays in the
- * runner (cross-node ACK-turnaround policy) and arrives via
- * env->native_yield.
+ * through env->native_channel_sync.
  */
 #include "mote_impl.h"
 
@@ -39,8 +37,6 @@ int native_cooja_mote_boot(mixed_node_t *node, int slot,
     nat->rf_tx_callback_data = node;
     nat->rf_frame_callback = env->rf_frame;
     nat->rf_frame_callback_data = node;
-    nat->yield_callback = env->native_yield;
-    nat->yield_callback_data = node;
 
     /* Reset the RX assembler */
     native_rx_assembler_reset(&nat->rx_asm);
@@ -293,8 +289,15 @@ static int64_t native_mote_execute(sim_mote_t *m, int64_t now_ns) {
     return native_next_wakeup_after_tick(node);
 }
 
+/* A native mote advances only through execute(): one tick at the
+ * kernel's time, with the next wakeup returned to the kernel, which
+ * keeps time from moving backwards.  The bus asks for step_until only
+ * from receivers with RX_TICKING_STEP or DRAIN_MINI_STEP, or that
+ * take BATCH delivery, and a native mote is none of these, so
+ * nothing calls this. */
 static void native_mote_step_until(sim_mote_t *m, int64_t target) {
-    native_step_until_ns(&MOTE_IMPL(m)->plat.native, target);
+    (void)m;
+    (void)target;
 }
 
 /* Native motes: append into the mote's pending serial buffer (the
