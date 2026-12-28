@@ -1,0 +1,23 @@
+# A test script's write(mote, s) on an emulated mote: Cooja ends the line
+# (MspSerial.writeString sends s and then a newline), so a line-based shell
+# runs the command.  One cc2538dk with OpenThread's CLI; the script sends
+# "version" with no newline of its own and waits for the CLI's "Done".
+# Native motes get s alone, as in Cooja (their rs232.c ends the line).
+version: 2
+title: "JS write() ends the line on an emulated mote"
+timeout_ms: 5000
+
+mote_types:
+  - { name: ot-cli-ftd, firmware: firmware/cc2538dk/ot-cli-ftd.cc2538dk }
+
+nodes:
+  - { type: ot-cli-ftd, id: 1 }
+
+test:
+  js_script_inline: |-
+    TIMEOUT(5000);
+    GENERATE_MSG(500, "go");
+    WAIT_UNTIL(msg.equals("go"));
+    write(sim.getMoteWithID(1), "version");
+    WAIT_UNTIL(id == 1 && msg.contains("Done"));
+    log.testOK();

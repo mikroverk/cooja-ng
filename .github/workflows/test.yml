@@ -250,6 +250,11 @@ jobs:
         # frame ends; an ACK sent early fails the MAC layer and the run.
         run: ./build/test_runner test configs/test-mixed-platform-line.yaml -q
 
+      - name: JS write() ends the line on an emulated mote
+        # Cooja's MspSerial.writeString appends a newline; without it a
+        # line-based shell (here OpenThread's CLI) never runs the command.
+        run: ./build/test_runner test configs/test-js-write-cc2538dk.yaml -q
+
       - name: Link-layer ACK timing across platforms (pcap, tools/check-acks.py)
         # No ACK may start before its sender's TX-to-RX turnaround is over
         # (aTurnaroundTime, 192 us; 190 allows the byte clock), and each
