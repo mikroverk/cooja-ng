@@ -18,6 +18,8 @@
 #    and a received copy is the bytes its sender sent - on 2.4 GHz (Sky),
 #    sub-GHz (Firefly CC1200) and a run with receive-side entries (the
 #    external sniffer).
+# 6. Many nodes printing in one tick (1024, 12 lines each, more than 512 KB
+#    in one delta): every line is in the file.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -160,6 +162,41 @@ frames chain
 frames subghz
 "$BIN" test configs/test-ext-sniffer-sky.json -q --ui-record "$W/sniffer.json" > /dev/null 2>&1 || true
 frames sniffer rx
+
+# 6: a delta larger than the buffer it used to have.
+cat > "$W/burst.js" <<'EOF'
+let k = 0;
+function init() { mote.scheduleWakeup(0); }
+function execute(t_ns) {
+    if (k > 0)
+        for (let i = 0; i < 12; i++)
+            mote.log("BURST" + k + "." + i + " [INFO: Main      ] - 802.15.4 Default channel: 26");
+    if (++k < 4) mote.scheduleWakeup(1000000000);
+}
+function receivedPacket(bytes) {}
+EOF
+python3 - "$W" <<'PY'
+import json, sys
+w = sys.argv[1]
+json.dump({"title": "check-ui-record: burst", "timeout_ms": 4500,
+           "nodes": [{"id": i + 1, "x": i * 100, "y": 0, "firmware": w + "/burst.js"}
+                     for i in range(1024)]}, open(w + "/burst-cfg.json", "w"))
+PY
+"$BIN" test "$W/burst-cfg.json" -q --ui-record "$W/burst.json" > /dev/null 2>"$W/burst.err" || true
+if python3 - "$W/burst.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding='utf-8'))
+got = [(n, l) for x in d['deltas'] for n, v in x.get('5', {}).items() for l in v if 'BURST' in l]
+got += [(str(n['id']), l) for n in d['full']['nodes'] for l in n.get('console', []) if 'BURST' in l]
+want = 1024 * 3 * 12
+print(f'        burst: {len(set(got))} of {want} lines in the file')
+sys.exit(0 if len(set(got)) == want and len(got) == want else 1)
+PY
+then
+    ok "burst: 1024 nodes, every console line recorded"
+else
+    bad "burst: console lines lost"
+fi
 
 if [ $fail -eq 0 ]; then echo "check-ui-record: OK"; else echo "check-ui-record: FAILED"; fi
 exit $fail

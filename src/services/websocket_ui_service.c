@@ -581,14 +581,49 @@ static void record_finish(websocket_ui_service_t *svc, const char *why) {
 /* This tick's delta — what changed since the previous one — in
  * delta_cbor_buf; consumes the new console lines and timeline events and
  * advances the previous-state snapshot.  Returns its length (0 = none). */
-static uint8_t delta_cbor_buf[524288];
+#define DELTA_CBOR_MIN 524288
+static uint8_t *delta_cbor_buf;
+static size_t delta_cbor_cap;
+
+/* Make delta_cbor_buf large enough for any delta of n nodes with these new
+ * console lines and tl_len bytes of timeline.  The encoder writes a delta
+ * whole or not at all, and by then its lines and events are consumed, so one
+ * that does not fit is lost: 1024 nodes printing 12 lines each in one tick
+ * need more than 512 KB.  Without memory the old buffer stays, and
+ * build_delta reports a delta that does not fit it. */
+static void delta_cbor_reserve(websocket_ui_service_t *svc, int n, int tl_len) {
+    /* A CBOR head is at most 9 bytes.  256 covers the map, the time, the
+     * stats and the keys; 128 a node's radio, LED and last-TX entries and
+     * the head of its console lines (12 heads). */
+    size_t need = 256 + (size_t)n * 128 + (size_t)tl_len;
+    for (int i = 0; i < n; i++)
+        for (int c = 0; c < svc->console_new_count[i]; c++)
+            need += 9 + strlen(svc->console_new[i][c]);
+    if (need < DELTA_CBOR_MIN) need = DELTA_CBOR_MIN;
+    if (need <= delta_cbor_cap) return;
+    uint8_t *b = realloc(delta_cbor_buf, need);
+    if (!b) return;
+    delta_cbor_buf = b;
+    delta_cbor_cap = need;
+}
+
 static int build_delta(websocket_ui_service_t *svc, const sim_stats_t *st, int n) {
-    /* Per-node scratch, static like delta_cbor_buf: at SIM_MAX_NODES it is
+    /* Per-node scratch, static: at SIM_MAX_NODES it is
      * too large for a thread stack, and this function is not re-entrant. */
     static int ids[UI_SVC_MAX_NODES];
     static const char *con_new_ptrs[UI_SVC_MAX_NODES][UI_CONSOLE_LINES];
     static const char **con_ptr_arr[UI_SVC_MAX_NODES];
     static int con_counts[UI_SVC_MAX_NODES];
+
+    /* Events that do not fit this delta stay new and go in the next. */
+    static uint8_t tl_cbor_buf[262144];
+    int tl_sent = 0;
+    int tl_cbor_len = tl_events_to_cbor(
+        (struct timeline_s *)svc->tl, tl_cbor_buf, (int)sizeof(tl_cbor_buf),
+        &tl_sent);
+    tl_flush_count(svc->tl, tl_sent);
+
+    delta_cbor_reserve(svc, n, tl_cbor_len);
 
     for (int i = 0; i < n; i++) {
         int id = 0; const char *type = ""; int64_t cycles = 0;
@@ -602,21 +637,19 @@ static int build_delta(websocket_ui_service_t *svc, const sim_stats_t *st, int n
         svc->console_new_count[i] = 0;
     }
 
-    /* Events that do not fit this delta stay new and go in the next. */
-    static uint8_t tl_cbor_buf[262144];
-    int tl_sent = 0;
-    int tl_cbor_len = tl_events_to_cbor(
-        (struct timeline_s *)svc->tl, tl_cbor_buf, (int)sizeof(tl_cbor_buf),
-        &tl_sent);
-    tl_flush_count(svc->tl, tl_sent);
-
     int cbor_len = sim_state_delta_cbor(
-        delta_cbor_buf, (int)sizeof(delta_cbor_buf),
+        delta_cbor_buf, (int)delta_cbor_cap,
         st, svc->node_states, svc->prev_node_states,
         n, ids,
         svc->node_last_tx_ns, svc->prev_last_tx_ns,
         (const char ***)con_ptr_arr, con_counts,
         tl_cbor_buf, tl_cbor_len);
+    if (cbor_len <= 0) {
+        fprintf(stderr, "UI: a delta did not fit %zu bytes; its console lines "
+                        "and events are lost\n", delta_cbor_cap);
+        if (svc->record && svc->record_begun && svc->record_deltas >= 0)
+            svc->record_failed = true;
+    }
 
     /* Save current state as previous for next delta */
     memcpy(svc->prev_node_states, svc->node_states,
@@ -938,4 +971,7 @@ void ui_service_destroy(websocket_ui_service_t *svc) {
         ws_server_destroy(svc->server);
         svc->server = NULL;
     }
+    free(delta_cbor_buf);
+    delta_cbor_buf = NULL;
+    delta_cbor_cap = 0;
 }

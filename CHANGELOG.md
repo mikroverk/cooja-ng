@@ -19,7 +19,10 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   200-node CSMA, TSCH and Sky scenarios run whole and deliver what Java
   Cooja does; 1024 native nodes run.  `config-node-limit` is the test.
   Node IDs above 255 are now kept whole in the timeline and in the Z1's
-  `node_id` and link address, which kept only the low byte.
+  `node_id` and link address, which kept only the low byte.  A web UI
+  update grows with what it carries: at 1024 nodes, 12 lines from each in
+  one tick did not fit its fixed 512 KB, and the live UI and `--ui-record`
+  lost the whole update without a word.
 
 ### Fixed
 - **A test script's `TIMEOUT` fires at its time, and the summary reports
