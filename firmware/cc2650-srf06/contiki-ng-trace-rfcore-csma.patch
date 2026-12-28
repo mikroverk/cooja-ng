@@ -1,0 +1,220 @@
+diff --git a/arch/cpu/cc26x0-cc13x0/rf-core/ieee-mode.c b/arch/cpu/cc26x0-cc13x0/rf-core/ieee-mode.c
+index 8889f88..00590f9 100644
+--- a/arch/cpu/cc26x0-cc13x0/rf-core/ieee-mode.c
++++ b/arch/cpu/cc26x0-cc13x0/rf-core/ieee-mode.c
+@@ -76,7 +76,7 @@
+ #include <stdio.h>
+ #include <stdbool.h>
+ /*---------------------------------------------------------------------------*/
+-#define DEBUG 0
++#define DEBUG 1
+ #if DEBUG
+ #define PRINTF(...) printf(__VA_ARGS__)
+ #else
+@@ -741,6 +741,7 @@ static const rf_core_primary_mode_t mode_ieee = {
+ static int
+ init(void)
+ {
++  PRINTF("ieee-mode: init\n");
+   lpm_register_module(&cc26xx_rf_lpm_module);
+ 
+   rf_core_set_modesel();
+@@ -799,6 +800,8 @@ transmit(unsigned short transmit_len)
+   rtimer_clock_t t0;
+   volatile rfc_CMD_IEEE_TX_t cmd;
+ 
++  PRINTF("ieee-mode: transmit\n");
++
+   if(transmit_len > MAX_PAYLOAD_LEN) {
+     PRINTF("transmit: too long\n");
+     return RADIO_TX_ERR;
+@@ -930,6 +933,8 @@ read_frame(void *buf, unsigned short buf_len)
+   rfc_dataEntryGeneral_t *entry = (rfc_dataEntryGeneral_t *)rx_read_entry;
+   uint32_t rat_timestamp;
+ 
++  PRINTF("ieee-mode: read_frame\n");
++
+   /* wait for entry to become finished */
+   rtimer_clock_t t0 = RTIMER_NOW();
+   while(entry->status == DATA_ENTRY_STATUS_BUSY
+@@ -986,6 +991,8 @@ channel_clear(void)
+   uint8_t cca_info;
+   int ret = RF_CORE_CCA_CLEAR;
+ 
++  PRINTF("ieee-mode: channel_clear\n");
++
+   /*
+    * If we are in the middle of a BLE operation, we got called by ContikiMAC
+    * from within an interrupt context. Indicate a clear channel
+@@ -1041,6 +1048,8 @@ receiving_packet(void)
+ {
+   uint8_t cca_info;
+ 
++  PRINTF("ieee-mode: receiving_packet\n");
++
+   /*
+    * If we are in the middle of a BLE operation, we got called by ContikiMAC
+    * from within an interrupt context. We are not receiving
+@@ -1103,6 +1112,7 @@ pending_packet(void)
+ static int
+ on(void)
+ {
++  PRINTF("ieee-mode: on\n");
+   /*
+    * If we are in the middle of a BLE operation, we got called by ContikiMAC
+    * from within an interrupt context. Abort, but pretend everything is OK.
+@@ -1152,6 +1162,7 @@ on(void)
+ static int
+ off(void)
+ {
++  PRINTF("ieee-mode: off\n");
+   /*
+    * If we are in the middle of a BLE operation, we got called by ContikiMAC
+    * from within an interrupt context. Abort, but pretend everything is OK.
+@@ -1219,6 +1230,8 @@ get_value(radio_param_t param, radio_value_t *value)
+     return RADIO_RESULT_INVALID_VALUE;
+   }
+ 
++  PRINTF("ieee-mode: get_value\n");
++
+   switch(param) {
+   case RADIO_PARAM_POWER_MODE:
+     /* On / off */
+@@ -1311,6 +1324,8 @@ set_value(radio_param_t param, radio_value_t value)
+   rfc_CMD_IEEE_RX_t *cmd = (rfc_CMD_IEEE_RX_t *)cmd_ieee_rx_buf;
+   uint8_t old_poll_mode;
+ 
++  PRINTF("ieee-mode: set_value\n");
++
+   switch(param) {
+   case RADIO_PARAM_POWER_MODE:
+     if(value == RADIO_POWER_MODE_ON) {
+diff --git a/arch/cpu/cc26x0-cc13x0/rf-core/rf-core.c b/arch/cpu/cc26x0-cc13x0/rf-core/rf-core.c
+index cce716c..370b674 100644
+--- a/arch/cpu/cc26x0-cc13x0/rf-core/rf-core.c
++++ b/arch/cpu/cc26x0-cc13x0/rf-core/rf-core.c
+@@ -61,7 +61,7 @@
+ #include <stdio.h>
+ #include <string.h>
+ /*---------------------------------------------------------------------------*/
+-#define DEBUG 0
++#define DEBUG 1
+ #if DEBUG
+ #define PRINTF(...) printf(__VA_ARGS__)
+ #else
+@@ -157,6 +157,8 @@ rf_core_send_cmd(uint32_t cmd, uint32_t *status)
+   bool interrupts_disabled;
+   bool is_radio_op = false;
+ 
++  PRINTF("rf-core: rf_core_send_cmd\n");
++
+   /* reset the status variables to invalid values */
+   last_cmd_status = (uint32_t)-1;
+   *status = last_cmd_status;
+@@ -256,6 +258,8 @@ fs_powerdown(void)
+   rfc_CMD_FS_POWERDOWN_t cmd;
+   uint32_t cmd_status;
+ 
++  PRINTF("rf-core: fs_powerdown\n");
++
+   rf_core_init_radio_op((rfc_radioOp_t *)&cmd, sizeof(cmd), CMD_FS_POWERDOWN);
+ 
+   if(rf_core_send_cmd((uint32_t)&cmd, &cmd_status) != RF_CORE_CMD_OK) {
+@@ -276,6 +280,7 @@ int
+ rf_core_power_up()
+ {
+   uint32_t cmd_status;
++  PRINTF("rf-core: rf_core_power_up\n");
+   bool interrupts_disabled = ti_lib_int_master_disable();
+ 
+   ti_lib_int_pend_clear(INT_RFC_CPE_0);
+@@ -327,6 +332,8 @@ rf_core_start_rat(void)
+   uint32_t cmd_status;
+   rfc_CMD_SYNC_START_RAT_t cmd_start;
+ 
++  PRINTF("rf-core: rf_core_start_rat\n");
++
+   /* Start radio timer (RAT) */
+   rf_core_init_radio_op((rfc_radioOp_t *)&cmd_start, sizeof(cmd_start), CMD_SYNC_START_RAT);
+ 
+@@ -355,6 +362,8 @@ rf_core_stop_rat(void)
+   rfc_CMD_SYNC_STOP_RAT_t cmd_stop;
+   uint32_t cmd_status;
+ 
++  PRINTF("rf-core: rf_core_stop_rat\n");
++
+   rf_core_init_radio_op((rfc_radioOp_t *)&cmd_stop, sizeof(cmd_stop), CMD_SYNC_STOP_RAT);
+ 
+   int ret = rf_core_send_cmd((uint32_t)&cmd_stop, &cmd_status);
+@@ -384,6 +393,7 @@ rf_core_stop_rat(void)
+ void
+ rf_core_power_down()
+ {
++  PRINTF("rf-core: rf_core_power_down\n");
+   bool interrupts_disabled = ti_lib_int_master_disable();
+   ti_lib_int_disable(INT_RFC_CPE_0);
+   ti_lib_int_disable(INT_RFC_CPE_1);
+@@ -450,6 +460,7 @@ rf_core_set_modesel()
+ uint8_t
+ rf_core_boot()
+ {
++  PRINTF("rf-core: rf_core_boot\n");
+   if(rf_core_power_up() != RF_CORE_CMD_OK) {
+     PRINTF("rf_core_boot: rf_core_power_up() failed\n");
+ 
+@@ -472,6 +483,7 @@ rf_core_boot()
+ uint8_t
+ rf_core_restart_rat(void)
+ {
++  PRINTF("rf-core: rf_core_restart_rat\n");
+   if(rf_core_stop_rat() != RF_CORE_CMD_OK) {
+     PRINTF("rf_core_restart_rat: rf_core_stop_rat() failed\n");
+     /* Don't bail out here, still try to start it */
+@@ -603,6 +615,8 @@ rf_core_check_rat_overflow(void)
+   uint32_t rat_current_value;
+   uint8_t interrupts_disabled;
+ 
++  PRINTF("rf-core: rf_core_check_rat_overflow\n");
++
+   /* Bail out if the RF is not on */
+   if(primary_mode == NULL || !primary_mode->is_on()) {
+     return 0;
+diff --git a/os/net/mac/csma/csma-output.c b/os/net/mac/csma/csma-output.c
+index 830379a..f14b70b 100644
+--- a/os/net/mac/csma/csma-output.c
++++ b/os/net/mac/csma/csma-output.c
+@@ -57,7 +57,7 @@
+ /* Log configuration */
+ #include "sys/log.h"
+ #define LOG_MODULE "CSMA"
+-#define LOG_LEVEL LOG_LEVEL_MAC
++#define LOG_LEVEL LOG_LEVEL_DBG
+ 
+ /* Constants of the IEEE 802.15.4 standard */
+ 
+diff --git a/os/net/mac/csma/csma-security.c b/os/net/mac/csma/csma-security.c
+index adeae1e..394a39b 100644
+--- a/os/net/mac/csma/csma-security.c
++++ b/os/net/mac/csma/csma-security.c
+@@ -59,7 +59,7 @@
+ /* Log configuration */
+ #include "sys/log.h"
+ #define LOG_MODULE "CSMA"
+-#define LOG_LEVEL LOG_LEVEL_MAC
++#define LOG_LEVEL LOG_LEVEL_DBG
+ 
+ #if LOG_LEVEL == LOG_LEVEL_DBG
+ static const char * HEX = "0123456789ABCDEF";
+diff --git a/os/net/mac/csma/csma.c b/os/net/mac/csma/csma.c
+index 9c2e8dc..b62c491 100644
+--- a/os/net/mac/csma/csma.c
++++ b/os/net/mac/csma/csma.c
+@@ -48,7 +48,7 @@
+ /* Log configuration */
+ #include "sys/log.h"
+ #define LOG_MODULE "CSMA"
+-#define LOG_LEVEL LOG_LEVEL_MAC
++#define LOG_LEVEL LOG_LEVEL_DBG
+ 
+ 
+ static void

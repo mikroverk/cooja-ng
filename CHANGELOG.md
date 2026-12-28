@@ -7,6 +7,14 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
 
 ## [Unreleased]
 
+### Added
+- **TI CC2650 on SmartRF06EB** (`cc2650-srf06`): the CC26x0 SoC — a
+  Cortex-M3 at 48 MHz (no FPU), 128 KB flash, 20 KB SRAM, 8 KB GPRAM,
+  a 4 KB RF-core RAM, and a stand-in ROM built from driverlib
+  (`tools/ti-simplelink-rom/`). The port is at L6 of the porting ladder: Contiki-NG boots (hello-world), the console runs on UART0, the LEDs fade
+  in the `platform.c` sequence, the buttons work (button-hal) and the shell
+  takes console input over UART0, the on-chip 802.15.4 2.4 GHz RF core runs nullnet broadcast and RPL + UDP.
+
 ### Fixed
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at

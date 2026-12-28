@@ -1,0 +1,27 @@
+# Two CC2650 SRF06 boards, Contiki-NG nullnet-broadcast over the RF core in
+# IEEE 802.15.4 mode (2.4 GHz, channel 26), firmware built with the
+# trace-enabled Contiki-NG patch (nullnet-broadcast-ieee-with-trace).
+
+version: 2
+title: "CC2650 SRF06: nullnet broadcast, IEEE mode (2.4 GHz), trace firmware"
+timeout_ms: 30000
+seed: 42                # same seed => byte-identical run
+startup_delay_ms: 1000  # boards never boot in lockstep
+
+mote_types:
+  - { name: nullnet, firmware: firmware/cc2650-srf06/nullnet-broadcast-ieee-with-trace.cc2650-srf06 }
+
+nodes:
+  - { type: nullnet, id: 1, x: 0.0, y: 0.0 }
+  - { type: nullnet, id: 2, x: 5.0, y: 0.0 }
+
+test:
+  description: >
+    Same scenario as test-nullnet-ieee-cc2650-srf06 but running the
+    trace-instrumented firmware, so the node logs carry the extra RF core
+    and MAC trace lines for hardware-trace comparison.
+  steps:
+    - { wait: "Received 0 from 0012.4b00.0001.0001", node: 2 }
+    - { wait: "Received 0 from 0012.4b00.0002.0002", node: 1 }
+    - { wait: "Received 2 from 0012.4b00.0001.0001", node: 2 }
+    - { wait: "Received 2 from 0012.4b00.0002.0002", node: 1 }
