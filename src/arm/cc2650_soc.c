@@ -1382,8 +1382,11 @@ static void soc_reset_state(cc2650_soc_t *soc, bool power_on) {
     memset(soc->ddi0, 0, sizeof(soc->ddi0));
     memset(soc->gpram, 0, sizeof(soc->gpram));
     memset(soc->rfc_ram, 0, sizeof(soc->rfc_ram));
+    /* PRCM power-domain reset values (TRM SWCU117I): PDCTL0 = 0x0 (RFC,
+     * SERIAL and PERIPH off), PDCTL1 = 0xA (CPU_ON | VIMS_MODE; the RF
+     * core is off). */
     soc->pd0 = 0;
-    soc->pd1 = 0;
+    soc->pd1 = 0xAu;
     soc->osc.hf_src = 0;
     soc->osc.lf_src = 0;
     soc->osc.xosc_hf_ready = false;
