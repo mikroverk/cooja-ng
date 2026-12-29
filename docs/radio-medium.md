@@ -97,7 +97,9 @@ sender_radio, receiver, receiver_radio, byte)`:
 1. **NONE-type fast path**: if `rm->type == RADIO_MEDIUM_NONE`, pass all
    bytes. This is the default until `radio_medium_configure_udgm` runs.
 2. **Bounds check** sender/receiver/radios.
-3. **Advance the frame tracker** for `(sender, sender_radio)` on this
+3. **Advance the frame tracker**, once per byte and not once per receiver
+   (the bus calls `radio_medium_track_byte` and then
+   `radio_medium_filter_tracked_byte` for each receiver), for `(sender, sender_radio)` on this
    byte. This always runs, even if the byte is later dropped — the
    tracker has to stay in sync with the sender's actual byte stream so
    future per-frame decisions don't misalign.

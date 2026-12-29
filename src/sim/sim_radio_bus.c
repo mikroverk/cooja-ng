@@ -434,6 +434,8 @@ static void dispatch_tx_byte(sim_radio_bus_t *bus, sim_runtime_t *sim,
     radio_medium_t *medium = &sim->radio_medium;
     bool sender_sync = bus->delivery[sender_idx] == SIM_RADIO_DELIVERY_SYNC;
 
+    /* Once per byte, not once per receiver. */
+    radio_medium_track_byte(medium, sender_idx, sender_radio, byte);
     for (int i = 0; i < bus->node_count; i++) {
         if (i == sender_idx) continue;
         if (bus->delivery[i] == SIM_RADIO_DELIVERY_NONE) continue;
@@ -447,8 +449,8 @@ static void dispatch_tx_byte(sim_radio_bus_t *bus, sim_runtime_t *sim,
         int rr = sim_radio_bus_pick_receiver_radio(medium, sender_idx,
                                                    sender_radio, i);
         if (rr < 0) continue;
-        if (!radio_medium_filter_byte_radio(medium, sender_idx, sender_radio,
-                                            i, rr, byte))
+        if (!radio_medium_filter_tracked_byte(medium, sender_idx,
+                                              sender_radio, i, rr))
             continue;
         if (bus->delivery[i] == SIM_RADIO_DELIVERY_SYNC) {
             /* Native: feed the mote's frame assembler synchronously, with

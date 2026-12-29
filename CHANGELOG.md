@@ -8,6 +8,14 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
 ## [Unreleased]
 
 ### Fixed
+- **A lossy medium delivers a frame whole or not at all.**  The bus advanced
+  the sender's frame tracker once per receiver instead of once per byte, so
+  with three or more emulated receivers in range the tracker lost the frame's
+  boundaries: dropped frames arrived in part, and a receiver could stay in a
+  frame that never ended, unable to send, until the next one.  Setups without
+  loss are not affected.  With `success_ratio_rx: 0.6`, a nine-node Sky
+  `rpl-udp` grid had service interruptions of over 30 s in 11 of 50 seeds
+  before and in none after.
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at
   exactly `tx_range` as in range, but the byte filter for bytes outside a
