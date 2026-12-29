@@ -1367,12 +1367,19 @@ static void page_write(void *user, uint32_t addr, uint32_t val) {
  * SYSRESET) leaves the AON domain alone: the RTC keeps counting and
  * RESETCTL keeps the reset reason, as on silicon. */
 static void soc_reset_state(cc2650_soc_t *soc, bool power_on) {
+    arm_cpu_t *cpu = &soc->plat->cpu;
+    arm_cancel_event(cpu, &soc->osc.xosc_hf_event);
+    arm_cancel_event(cpu, &soc->uart0.tx_event);
+    arm_cancel_event(cpu, &soc->uart0.rx_event);
+    for (int i = 0; i < 3; i++) arm_cancel_event(cpu, &soc->rtc.ch_event[i]);
+    arm_cancel_event(cpu, &soc->wdt.event);
     for (int i = 0; i < soc->num_pages; i++) {
         cc2650_page_t *p = &soc->pages[i];
         if (p->regs && p->kind != P_AON_SYSCTL &&
             (power_on || p->kind != P_AON_RTC))
             memset(p->regs, 0, p->size);
     }
+    memset(soc->ddi0, 0, sizeof(soc->ddi0));
     memset(soc->gpram, 0, sizeof(soc->gpram));
     memset(soc->rfc_ram, 0, sizeof(soc->rfc_ram));
     soc->pd0 = 0;
