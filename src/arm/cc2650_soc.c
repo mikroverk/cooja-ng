@@ -80,7 +80,7 @@ static const page_desc_t page_descs[] = {
     { 0x40043000, 0x1000, "RFC_RAT",     P_RFC_RAT,   false },
     { 0x40001000, 0x1000, "UART0",       P_UART0, false },
     { 0x40022000, 0x1000, "GPIO",        P_GPIO,  false },
-    { 0x40030000, 0x1000, "FLASH",       P_FLASH, false },
+    { 0x40030000, 0x4000, "FLASH",       P_FLASH, false },
     { 0x40034000, 0x1000, "VIMS",        P_VIMS,  false },
     { 0x40080000, 0x1000, "WDT",         P_WDT,   false },
     { 0x40081000, 0x1000, "IOC",         P_IOC,   false },
@@ -1408,16 +1408,26 @@ static void page_write(void *user, uint32_t addr, uint32_t val) {
  * SYSRESET) leaves the AON domain alone: the RTC keeps counting and
  * RESETCTL keeps the reset reason, as on silicon. */
 static void soc_reset_state(cc2650_soc_t *soc, bool power_on) {
+    arm_cpu_t *cpu = &soc->plat->cpu;
+    arm_cancel_event(cpu, &soc->osc.xosc_hf_event);
+    arm_cancel_event(cpu, &soc->uart0.tx_event);
+    arm_cancel_event(cpu, &soc->uart0.rx_event);
+    for (int i = 0; i < 3; i++) arm_cancel_event(cpu, &soc->rtc.ch_event[i]);
+    arm_cancel_event(cpu, &soc->wdt.event);
     for (int i = 0; i < soc->num_pages; i++) {
         cc2650_page_t *p = &soc->pages[i];
         if (p->regs && p->kind != P_AON_SYSCTL &&
             (power_on || p->kind != P_AON_RTC))
             memset(p->regs, 0, p->size);
     }
+    memset(soc->ddi0, 0, sizeof(soc->ddi0));
     memset(soc->gpram, 0, sizeof(soc->gpram));
     memset(soc->rfc_ram, 0, sizeof(soc->rfc_ram));
+    /* PRCM power-domain reset values (TRM SWCU117I): PDCTL0 = 0x0 (RFC,
+     * SERIAL and PERIPH off), PDCTL1 = 0xA (CPU_ON | VIMS_MODE; the RF
+     * core is off). */
     soc->pd0 = 0;
-    soc->pd1 = 0;
+    soc->pd1 = 0xAu;
     soc->osc.hf_src = 0;
     soc->osc.lf_src = 0;
     soc->osc.xosc_hf_ready = false;
