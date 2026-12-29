@@ -72,7 +72,7 @@ static const page_desc_t page_descs[] = {
     { CC2650_RFC_RAM_BASE, CC2650_RFC_RAM_SIZE, "RFC_RAM", P_RFC_RAM, },
     { 0x40001000, 0x1000, "UART0",       P_UART0, },
     { 0x40022000, 0x1000, "GPIO",        P_GPIO,  },
-    { 0x40030000, 0x1000, "FLASH",       P_FLASH, },
+    { 0x40030000, 0x4000, "FLASH",       P_FLASH, },
     { 0x40034000, 0x1000, "VIMS",        P_VIMS,  },
     { 0x40080000, 0x1000, "WDT",         P_WDT,   },
     { 0x40081000, 0x1000, "IOC",         P_IOC,   },
