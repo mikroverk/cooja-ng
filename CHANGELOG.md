@@ -31,6 +31,17 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   every frame had an RSSI of 0 dBm.  RSSISTART no longer raises EDEND.
 - nRF54L15: the LQI replaces the first FCS byte of a received frame in RAM,
   as on the nRF52840.  Drivers read the FCS byte as the LQI.
+- **A late rtimer on a native (Cooja) mote no longer stops simulated
+  time.**  The mote was woken at the current time for an rtimer whose
+  expiration had already passed, but its firmware runs an rtimer only at
+  exactly its expiration time, so the mote was woken at the same instant
+  forever and the run hung: for an rtimer set to a time that had passed,
+  and for one that fell due while an rtimer callback busy-waited.
+  `--wall-timeout` could not end such a run.  A late rtimer now runs at
+  the current time, and one that falls due during a busy-wait runs when
+  the callback returns, with firmware built before or after
+  contiki-ng#3353.  `tools/check-native-rtimer.sh` is the regression test;
+  `CSIM_NATIVE_RTIMER_TRACE=1` logs each late rtimer.
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at
   exactly `tx_range` as in range, but the byte filter for bytes outside a

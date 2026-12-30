@@ -113,6 +113,13 @@ typedef struct native_node {
      * and by reboot-at-runtime (setDrift(-startTime) in Clock.added()). */
     int64_t  clock_drift_ns;
     int      node_id;
+    /* The firmware's rtimer was due at the start of the last tick: its
+     * rtimer thread had the chance to run it at this instant.  If it is
+     * still due after the tick, the firmware passed it up (it is inside a
+     * busy-wait in an rtimer callback), and waking the mote again at the
+     * same instant would change nothing. */
+    bool     rtimer_due_at_tick;
+    bool     rtimer_passed_up_noted;    /* the one-time notice was printed */
 
     /* Radio state */
     bool     radio_is_transmitting;
