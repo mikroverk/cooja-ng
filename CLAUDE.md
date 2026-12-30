@@ -423,6 +423,9 @@ tools/check-plugin.sh                           # plugin smoke check (service + 
                                                 # rpl overlay: DODAG, determinism, same PCAP with/without;
                                                 # 18 restarts: services attached once, told of a restart)
 tools/check-ext-peer.sh                         # external-node peer that never advances / sends 1e400: node failed
+tools/check-native-rtimer.sh                    # native mote late rtimers (set in the past, due during a busy-wait
+                                                # in an rtimer callback): run at the current time, time keeps moving.
+                                                # Builds firmware/src/cooja-rtimer-late against CONTIKI_DIR
 python3 tools/check-gdb-stub.py                 # GDB stub: stalled / non-acking client dropped, bad Z0 refused
 python3 tools/check-ui-access.py                # web UI: loopback-only by default (--ui-bind ADDR to opt out),
                                                 # cross-origin WebSocket + DNS-rebinding Host refused,
@@ -897,4 +900,6 @@ NRF54L_SPU_TRACE=1        # nRF54L15 peripheral-permission violations (address, 
 NRF54L_DPPI_TRACE=1       # nRF54L15 interconnect publishes, channel-group tasks, CHEN writes
 NRF54L_DISABLED_DEFER_NS  # nRF54L15 radio DISABLE->DISABLED latency, ns (default 3000; the
                           # working window is 2500-4000 — docs/design/nrf54l15-ack-gap.md)
+CSIM_NATIVE_RTIMER_TRACE=1  # native motes: each late rtimer moved to the current time, and each one
+                          # passed up during a busy-wait in an rtimer callback
 ```

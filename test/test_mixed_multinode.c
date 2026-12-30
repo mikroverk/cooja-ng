@@ -744,6 +744,22 @@ static inline void radio_receive_byte(int idx, uint8_t byte, int8_t rssi) {
  * src/sim/sim_radio_bus.c (M26).  emu_rx_queue[] / emu_rx_end_ns[] / the
  * RX stat counters now live on the bus. */
 
+/* A test script's write(mote, s): the line s, ended as Cooja ends it.
+ * Cooja's MspSerial.writeString sends s and then a newline (byte 10), so an
+ * emulated mote (MSP430, ARM: any mote with sync_to_time) gets s + "\n".
+ * A native mote gets s alone: ContikiRS232.writeString appends no newline,
+ * the native firmware's own rs232.c ends the line (serial_line_input_byte(
+ * 0x0a)).  Without it a Contiki-NG shell on an emulated mote never ran a
+ * script's command (Contiki-NG's 09-ipv6 ping tests on CC2538 motes). */
+static int js_write_line(int idx, const char *s, uint8_t *out) {
+    int len = (int)strlen(s);
+    memcpy(out, s, (size_t)len);
+    if (idx >= 0 && idx < num_nodes && mote_store[idx].ops &&
+        mote_store[idx].ops->sync_to_time)
+        out[len++] = '\n';
+    return len;
+}
+
 /* Process a SIM_EV_RX_BYTE event for an emulated receiver (M13: one
  * type-blind path for MSP430 and ARM).  Mirrors Cooja's
  * MspMoteTimeEvent: execute(t, 0) to advance the receiver's clock, then
@@ -1395,70 +1411,7 @@ static void ss_cleanup(void) {
 
 /* --- Native node initialization --- */
 
-/* Yield callback: called when a native node is in RTIMER_BUSYWAIT_UNTIL
- * (e.g. waiting for 802.15.4 ACK after TX). This node just sent a frame
- * and is waiting for the ACK. We need to:
- * 1. Deliver the frame to receivers
- * 2. Step the receivers so they generate the ACK
- * 3. Deliver the ACK back to this node */
-static void native_yield_callback(void *user_data) {
-    mixed_node_t *sender = (mixed_node_t *)user_data;
-    int sender_idx = (int)(sender - nodes);
-    int64_t now_ns = sender->plat.native.sim_time_ns;
-
-    for (int r = 0; r < num_nodes; r++) {
-        if (r == sender_idx || !node_active(r)) continue;
-        if (nodes[r].type != NODE_NATIVE) continue;
-        if (nodes[r].plat.native.rx_queue.count == 0 &&
-            *nodes[r].plat.native.simInSize == 0) continue;
-
-        native_node_t *rcv = &nodes[r].plat.native;
-
-        /* Deliver frame to receiver if not already in simInDataBuffer */
-        if (*rcv->simInSize == 0)
-            native_dequeue_rx_frame(rcv);
-
-        if (*rcv->simInSize == 0) continue;  /* no frame to process */
-
-        /* Update receiver's time */
-        rcv->sim_time_ns = now_ns;
-        *rcv->simCurrentTime = (uint64_t)(now_ns / 1000000LL);
-        *rcv->simRtimerCurrentTicks = (uint64_t)(now_ns / 1000LL);
-
-        /* Temporarily disable receiver's yield callback to prevent recursion */
-        void (*saved_cb)(void*) = rcv->yield_callback;
-        rcv->yield_callback = NULL;
-
-        /* Tick receiver to process the frame and generate soft ACK.
-         * The first tick wakes the radio process (simInSize > 0 triggers it).
-         * Subsequent ticks only if the firmware has more work (processRunValue). */
-        int ack_sent = 0;
-        for (int tick = 0; tick < 5; tick++) {
-            rcv->cooja_tick();
-            if (*rcv->simOutSize > 0) {
-                native_check_radio_tx(rcv);
-                ack_sent = 1;
-            }
-            native_check_log_output(rcv);
-            if (!*rcv->simProcessRunValue) break;
-        }
-
-        rcv->yield_callback = saved_cb;
-
-        /* If receiver sent an ACK, deliver it to the sender now */
-        if (ack_sent) {
-            if (*sender->plat.native.simInSize == 0)
-                native_dequeue_rx_frame(&sender->plat.native);
-        }
-    }
-
-    if (*sender->plat.native.simInSize == 0)
-        native_dequeue_rx_frame(&sender->plat.native);
-}
-
-/* (Native boot policy lives in src/motes/native_cooja_mote.c — M20.
- * native_yield_callback above stays runner-side: it is cross-node
- * ACK-turnaround policy, injected via env->native_yield.) */
+/* (Native boot policy lives in src/motes/native_cooja_mote.c — M20.) */
 
 /* JS node TX handler: when mote.send(bytes) fires, bridge the frame to
  * both native receivers (frame-level) and emulated receivers (byte-stream
@@ -1549,7 +1502,6 @@ static const sim_mote_env_t mixed_mote_env = {
     .channel_energy        = mixed_channel_energy,
     .rf_tx_byte            = mixed_rf_tx_handler,
     .rf_frame              = mixed_rf_frame_handler,
-    .native_yield          = native_yield_callback,
     .js_rf_frame           = mixed_js_rf_handler,
     .ext_rf_frame_at       = mixed_ext_rf_handler,
     .native_channel_sync   = mixed_native_channel_sync,
@@ -3918,15 +3870,21 @@ sim_restart:
                      * immediate-wakeup contract instead of overwrite +
                      * synchronous step — the wakeup fires in the next pump
                      * at the mote's own sim time. */
-                    if (sim_control_send(&sim_ctl, act->node,
-                                         (const uint8_t *)act->data,
-                                         (int)strlen(act->data), 0) >= 0 &&
+                    uint8_t line[sizeof act->data + 1];
+                    int idx = sim_control_index_of_id(&sim_ctl, act->node);
+                    int len = js_write_line(idx, act->data, line);
+                    if (sim_control_send(&sim_ctl, act->node, line, len, 0) >= 0 &&
                         verbose)
                         printf("  JS ACTION: send node %d \"%s\"\n",
                                act->node, act->data);
                 } else if (act->type == TEST_ACTION_SEND_ALL) {
-                    sim_control_send_all(&sim_ctl, (const uint8_t *)act->data,
-                                         (int)strlen(act->data), 0);
+                    /* Per node: the line end depends on the mote kind. */
+                    for (int i = 0; i < num_nodes; i++) {
+                        if (!sim_control_node_active(&sim_ctl, i)) continue;
+                        uint8_t line[sizeof act->data + 1];
+                        int len = js_write_line(i, act->data, line);
+                        sim_control_send(&sim_ctl, nodes[i].id, line, len, 0);
+                    }
                     if (verbose)
                         printf("  JS ACTION: send_all \"%s\"\n", act->data);
                 } else if (act->type == TEST_ACTION_REMOVE) {

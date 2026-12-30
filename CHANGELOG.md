@@ -7,6 +7,20 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
 
 ## [Unreleased]
 
+### Added
+- **`cngsim check` warns about a network split by distance.**  For a setup
+  with a `udgm` medium and every node placed, it lists the groups of nodes
+  with no radio path between them, and the nodes in range of no other.  A
+  nine-node grid with `tx_range: 1` used to check `OK` and then fail its
+  run.  The links come from the medium's own neighbour lists, so `check`
+  agrees with delivery at the range boundary.  The warning is advice only
+  and `check` still exits 0: a split can be intended
+  (`examples/energy-ladder-nrf52840.yaml` runs three separate pairs).  It
+  sees only the starting positions and `tx_range`, not TX power set by
+  firmware, channels or the protocol.  `cngsim new`'s layout check now
+  uses the same links, with the range the file names; what it writes is
+  unchanged.
+
 ### Changed
 - **Up to 1024 nodes in one simulation, from 128.**  Six tables carried
   their own limit of 128 (the config, the event queue, the radio medium,
@@ -25,6 +39,17 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   lost the whole update without a word.
 
 ### Fixed
+- **A late rtimer on a native (Cooja) mote no longer stops simulated
+  time.**  The mote was woken at the current time for an rtimer whose
+  expiration had already passed, but its firmware runs an rtimer only at
+  exactly its expiration time, so the mote was woken at the same instant
+  forever and the run hung: for an rtimer set to a time that had passed,
+  and for one that fell due while an rtimer callback busy-waited.
+  `--wall-timeout` could not end such a run.  A late rtimer now runs at
+  the current time, and one that falls due during a busy-wait runs when
+  the callback returns, with firmware built before or after
+  contiki-ng#3353.  `tools/check-native-rtimer.sh` is the regression test;
+  `CSIM_NATIVE_RTIMER_TRACE=1` logs each late rtimer.
 - **A test script's `TIMEOUT` fires at its time, and the summary reports
   the time simulated.**  The loop checked the timeout once per step and
   stepped from event to event, so with no mote event at the `TIMEOUT`
@@ -65,6 +90,11 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   inside the CTL0 write, before TI's Power driver waited for it; the
   switch was never committed and the second RF core power-up hung. TSCH
   stopped after its first beacon.
+- ARM NVIC: a write to STIR (`0xE000EF00`, the software trigger interrupt
+  register of ARMv7-M and ARMv8-M Mainline) now pends the interrupt it
+  names, as setting its ISPR bit does. The register was ignored, so an
+  interrupt pended through it never ran. In the ARMv8-M Non-secure view it
+  pends only lines `NVIC_ITNS` gives to Non-secure.
 
 ## [0.5.0] — 2026-11-12
 

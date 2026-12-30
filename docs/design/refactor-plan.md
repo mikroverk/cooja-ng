@@ -1105,7 +1105,9 @@ Design decisions locked for this phase:
 - **`native_yield_callback` stays runner-side** (cross-node ACK
   turnaround policy that ticks receiver motes; revisit when the bus
   can express "tick receiver to generate ACK", likely never — it is
-  ContikiMote semantics, not bus routing).
+  ContikiMote semantics, not bus routing).  *Superseded: removed
+  with `native_step_until_ns`, its only caller — see the Decisions
+  Log.*
 - **MSP430/ARM execute/serial adapters move in Phase 6** with the GDB
   service (re-affirms the §3.17 descope; after Phase 5 their only
   remaining runner dependency is the GDB stubs).
@@ -3667,6 +3669,39 @@ the same patch.
   `cngsim check`, `cngsim new`'s layout check) should call the medium's
   predicate rather than restate the comparison, so the two cannot drift
   apart again.  `configs/test-udgm-boundary-sky.yaml` holds the boundary.
+
+- **A native mote advances only through `execute`.**  Each call is one
+  tick at the kernel's time, and the mote returns its next wakeup to the
+  kernel, which clamps it to now; the late-rtimer handling sits on that
+  return path.  The native `step_until` op is empty.
+  `native_step_until_ns` (a private loop that ticked the mote to a target
+  time with no clamp, so a late rtimer spun it forever),
+  `native_yield_callback` (ticked other native motes inside that loop to
+  hand back an ACK with no air time), `compute_next_wakeup` and
+  `native_next_wakeup_ns` were removed: no path reached them, because the
+  bus calls `step_until` only on receivers with `RX_TICKING_STEP` or
+  `DRAIN_MINI_STEP` or with BATCH delivery, and a native mote has none of
+  these.  If a native receiver ever needs time inside another node's
+  tick, schedule it on the kernel; do not bring back a stepping loop
+  inside the mote.
+
+- **A native mote's late rtimer runs at the current time; it never stops
+  or reverses time.**  The cooja platform runs its rtimer only when the
+  expiration equals the current tick count exactly, from a thread resumed
+  at every tick.  After a tick, `native_rtimer_wakeup_after_tick` moves an
+  overdue expiration up to the current tick count and wakes the mote now
+  (what contiki-ng#3353 does inside the firmware), and does not wake the
+  mote again at the same instant for an rtimer that was due at the start
+  of the tick and still is: the firmware passed it up (a busy-wait in an
+  rtimer callback), and repeating the tick at an instant where time cannot
+  move would repeat it forever.  The overdue rewrite happens after the
+  tick, never before it, or the tick in which a busy-waiting callback
+  returns would look like one that passed the rtimer up and the rtimer
+  would wait for a later wakeup.  Do not answer a late rtimer by waking the
+  mote at its expiration time (time would go back) or a fixed step later
+  (the equality never holds and the rtimer is lost), and do not stop the
+  run on it: images built before #3353 hit it.
+  `tools/check-native-rtimer.sh` holds all three cases.
 
 ## Doc Status
 
