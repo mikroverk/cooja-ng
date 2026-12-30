@@ -7,6 +7,20 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
 
 ## [Unreleased]
 
+### Added
+- **`cngsim check` warns about a network split by distance.**  For a setup
+  with a `udgm` medium and every node placed, it lists the groups of nodes
+  with no radio path between them, and the nodes in range of no other.  A
+  nine-node grid with `tx_range: 1` used to check `OK` and then fail its
+  run.  The links come from the medium's own neighbour lists, so `check`
+  agrees with delivery at the range boundary.  The warning is advice only
+  and `check` still exits 0: a split can be intended
+  (`examples/energy-ladder-nrf52840.yaml` runs three separate pairs).  It
+  sees only the starting positions and `tx_range`, not TX power set by
+  firmware, channels or the protocol.  `cngsim new`'s layout check now
+  uses the same links, with the range the file names; what it writes is
+  unchanged.
+
 ### Fixed
 - **A lossy medium delivers a frame whole or not at all.**  The bus advanced
   the sender's frame tracker once per receiver instead of once per byte, so
@@ -16,6 +30,17 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   loss are not affected.  With `success_ratio_rx: 0.6`, a nine-node Sky
   `rpl-udp` grid had service interruptions of over 30 s in 11 of 50 seeds
   before and in none after.
+- **A late rtimer on a native (Cooja) mote no longer stops simulated
+  time.**  The mote was woken at the current time for an rtimer whose
+  expiration had already passed, but its firmware runs an rtimer only at
+  exactly its expiration time, so the mote was woken at the same instant
+  forever and the run hung: for an rtimer set to a time that had passed,
+  and for one that fell due while an rtimer callback busy-waited.
+  `--wall-timeout` could not end such a run.  A late rtimer now runs at
+  the current time, and one that falls due during a busy-wait runs when
+  the callback returns, with firmware built before or after
+  contiki-ng#3353.  `tools/check-native-rtimer.sh` is the regression test;
+  `CSIM_NATIVE_RTIMER_TRACE=1` logs each late rtimer.
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at
   exactly `tx_range` as in range, but the byte filter for bytes outside a
