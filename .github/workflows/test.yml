@@ -186,6 +186,9 @@ jobs:
       - name: nRF52840 RADIO clear channel assessment unit tests
         run: ./build/test_runner nrf52840-radio
 
+      - name: nRF54L15 RADIO signal strength unit tests
+        run: ./build/test_runner nrf54l15-radio
+
       - name: nRF54L15 SPIM model unit tests
         run: ./build/test_runner nrf54l15-spim
 

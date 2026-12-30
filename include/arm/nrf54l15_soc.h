@@ -323,6 +323,14 @@ typedef struct nrf54l_radio_state {
     uint16_t rx_crc;
     uint8_t  rx_fcs[2];
     uint32_t crcstatus;
+    /* rx_rssi is the level of the frame being received, in dBm.  RSSISTART
+     * latches a level into rssisample, which backs RSSISAMPLE: a positive
+     * number, -dBm.  energy_fn is the channel's energy (the bus's
+     * sim_radio_bus_node_energy, radio slot 0); NULL: a quiet channel. */
+    int8_t   rx_rssi;
+    uint8_t  rssisample;
+    sim_channel_energy_fn energy_fn;
+    void    *energy_user;
     /* "Disable when frame ends." nrf_802154 issues TASKS_DISABLE from
      * its BCMATCH IRQ once the header has been parsed; on real HW the
      * in-flight bytes still finish their DMA write before the radio

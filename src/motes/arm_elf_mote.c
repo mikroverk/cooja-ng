@@ -312,6 +312,8 @@ int arm_elf_mote_boot(mixed_node_t *node, int slot,
                                       &node->rf_ctx[0]);
         nrfl_soc->radio.state_callback  = arm_nrf54l_state_cb;
         nrfl_soc->radio.state_user_data = node;
+        nrfl_soc->radio.energy_fn = env->channel_energy;
+        nrfl_soc->radio.energy_user = node;
         node->radio_state_pushed = true;
 
         /* FICR.INFO.DEVICEID per-node — Contiki's linkaddr-arch.c
@@ -525,7 +527,10 @@ static void arm_radio_receive_byte(void *m, uint8_t byte, int8_t rssi) {
         nrf_soc->radio.rx_rssi = rssi;
         nrf_radio_receive_byte(nrf_soc, byte);
     }
-    if (nrfl_soc) nrf54l_radio_receive_byte(nrfl_soc, byte);
+    if (nrfl_soc) {
+        nrfl_soc->radio.rx_rssi = rssi;
+        nrf54l_radio_receive_byte(nrfl_soc, byte);
+    }
     cc13x2_soc_t *cc13 = arm_platform_cc13x2(&node->plat.arm);
     if (cc13) cc13x2_rfc_receive_byte(&cc13->rfc, byte, rssi);
 }

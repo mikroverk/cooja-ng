@@ -241,6 +241,7 @@ python3 tools/check-shell-tty.py            # terminal-only paths via a pseudo-t
                                             # CC2538_RF_TRACE=1 logs strobes, frames and SFDs
 ./build/test_runner nrf52840-radio          # nRF52840 RADIO CCA: 128 us, waits for ramp-up, CCAMODE /
                                             # CCAEDTHRES verdicts, CCASTOP, nothing outside RX
+./build/test_runner nrf54l15-radio          # nRF54L15 RADIO RSSISAMPLE: RSSISTART, ADDRESS_RSSISTART
 ./build/test_runner radio-medium            # radio-medium routing tests
 ./build/test_runner event-queue             # kernel heap: (time, seq) order, one wakeup per node,
                                             # reschedule-in-place vs a sorted-array reference

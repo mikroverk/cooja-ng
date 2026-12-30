@@ -22,6 +22,15 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   unchanged.
 
 ### Fixed
+- CC2538: the RSSI appended to a received frame now has the chip's offset of
+  73, like the RSSI register.  Contiki-NG read -65 dBm as 118 dBm,
+  and so started every link with the best ETX: RPL ranks change in networks
+  with CC2538 motes.
+- nRF54L15: RSSISTART, also through the ADDRESS_RSSISTART short, now samples
+  the signal into RSSISAMPLE, as on the nRF52840.  RSSISAMPLE read 0, so
+  every frame had an RSSI of 0 dBm.  RSSISTART no longer raises EDEND.
+- nRF54L15: the LQI replaces the first FCS byte of a received frame in RAM,
+  as on the nRF52840.  Drivers read the FCS byte as the LQI.
 - **A late rtimer on a native (Cooja) mote no longer stops simulated
   time.**  The mote was woken at the current time for an rtimer whose
   expiration had already passed, but its firmware runs an rtimer only at
