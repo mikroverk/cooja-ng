@@ -4104,6 +4104,20 @@ sim_restart:
     /* --ui-record: the main loop has ended — the run's end, a test verdict,
      * a wall timeout or a restart — so close the recording now, with what
      * happened since the last broadcast. */
+    /* Time stopped at one instant: tell the services (the timeline puts it
+     * on the node's row, so the live UI and a recording show it) before the
+     * run's end and before the recording closes. */
+    if (sim_runtime_stalled(&sim_rt)) {
+        int idx = sim_rt.stall_event.node_idx;
+        bool has_node = idx >= 0 && idx < MAX_NODES;
+        sim_observer_event_t st = {
+            .kind = SIM_OBS_SIM_STALLED,
+            .time_ns = sim_runtime_now_ns(&sim_rt),
+            .mote_index = has_node ? idx : -1, .radio_idx = -1,
+            .u.stall = { .node_id = has_node ? mote_node_id(idx) : -1,
+                         .events = sim_rt.spin_count } };
+        sim_runtime_emit(&sim_rt, &st);
+    }
     /* The run's end for a power-state consumer (energest), before the
      * recording closes, so its last UI frames are in it.  Only with
      * power-state tracking on: other runs emit nothing new. */
@@ -4117,8 +4131,10 @@ sim_restart:
                          (int)radio_medium.next_frame_id + stat_rf_frames,
                          radio_bus.stats.frame_collided);
     ui_service_record_finish(&ui_svc, sim_ns,
-                             (ui_service_restart_requested(&ui_svc) ||
-                              g_restart_requested) ? "restart" : "end of run");
+                             sim_runtime_stalled(&sim_rt)
+                                 ? "simulated time stopped"
+                             : (ui_service_restart_requested(&ui_svc) ||
+                                g_restart_requested) ? "restart" : "end of run");
 
     /* Handle restart request from UI */
     if ((ui_service_restart_requested(&ui_svc) && ui_service_active(&ui_svc)) ||

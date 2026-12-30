@@ -674,8 +674,23 @@ if [ "$(grep '^Run ended' "$WORK/stall1.out")" = "$(grep '^Run ended' "$WORK/sta
 else
     bad "stall point differs: $(grep '^Run ended' "$WORK/stall2.out")"
 fi
-CSIM_SPIN_LIMIT=1 "$RUNNER" test "$ROOT/examples/rpl-udp-sky.yaml" -q > "$WORK/stall3.out" 2>&1; rc=$?
+CSIM_SPIN_LIMIT=1 "$RUNNER" test "$ROOT/examples/rpl-udp-sky.yaml" -q \
+    --ui-record "$WORK/stall.json" > "$WORK/stall3.out" 2>&1; rc=$?
 if [ "$rc" = 5 ]; then ok "test_runner: exit 5"; else bad "test_runner stall: exit $rc"; fi
+# The stall is an observer event (SIM_OBS_SIM_STALLED): the timeline puts it
+# on the named node's row at the instant time stopped, so a recording shows it.
+if python3 - "$WORK/stall.json" "$WORK/stall3.out" <<'PY'
+import json, re, sys
+doc = json.load(open(sys.argv[1]))
+m = re.search(r'^Run ended: simulated time stopped at ([0-9.]+) s: node (\d+)',
+              open(sys.argv[2]).read(), re.M)
+t_us, node = int(m.group(1).replace(".", "")) // 1000, int(m.group(2))
+hits = [e for d in doc["deltas"] for e in d.get("6", [])
+        if e[2] == 8 and str(e[4]).startswith("simulated time stopped")]
+sys.exit(not (len(hits) == 1 and hits[0][0] == t_us and hits[0][1] == node))
+PY
+then ok "--ui-record: the stall is on the node's timeline row"
+else bad "--ui-record: no stall entry for the node named"; fi
 
 echo "== README platform table vs cngsim boards"
 "$CNGSIM" boards > "$WORK/boards.out" 2>&1

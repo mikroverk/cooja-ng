@@ -80,6 +80,14 @@ typedef enum sim_observer_kind {
      * u.airtime.air_bytes bytes on air (SHR + PHR + PSDU) at
      * u.airtime.byte_ns per byte.  Auto-ACKs are reported too (is_ack). */
     SIM_OBS_RADIO_AIRTIME,
+    /* Simulated time stopped at one instant and the kernel's same-instant
+     * guard ended the run (CSIM_SPIN_LIMIT).  Emitted once, at time_ns =
+     * that instant, after the pump has returned and before SIM_OBS_SIM_STOP
+     * and the end of a --ui-record recording.  mote_index is the slot of
+     * the node whose event was next (-1 if that event names no node);
+     * u.stall.node_id is its Cooja node ID (-1 likewise) and
+     * u.stall.events the events popped in a row at that instant. */
+    SIM_OBS_SIM_STALLED,
 } sim_observer_kind_t;
 
 /* SIM_OBS_CPU_TRANSITION modes. */
@@ -147,6 +155,10 @@ typedef struct sim_observer_event {
             int psdu_len, air_bytes;
             bool is_ack;
         } airtime;
+        struct {                            /* SIM_OBS_SIM_STALLED */
+            int node_id;
+            uint64_t events;
+        } stall;
     } u;
 } sim_observer_event_t;
 

@@ -29,6 +29,12 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   run of events at one instant in any checked-in config is under 128
   (100 nodes waking together), and the count is deterministic: a run
   stalls at the same event every time.
+- **A stall is an observer event, `SIM_OBS_SIM_STALLED`.**  Services and
+  plugins see it once, before the run's end, with the node's ID and the
+  events at that instant, so a consumer of the event stream learns why
+  the run ended without reading stdout.  The timeline puts it on the
+  node's row as a log entry ("simulated time stopped"), so the live UI
+  and a `--ui-record` replay show where time stopped.
 
 ### Fixed
 - **A late rtimer on a native (Cooja) mote no longer stops simulated
