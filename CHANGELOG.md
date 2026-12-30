@@ -20,6 +20,16 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   firmware, channels or the protocol.  `cngsim new`'s layout check now
   uses the same links, with the range the file names; what it writes is
   unchanged.
+- `test_runner config-to-json` prints a validated config as JSON,
+  `config-schema` prints the keys and types the validator accepts, and
+  `config-convert IN -` writes the YAML to stdout, for tools that read or
+  write configs.
+
+### Changed
+- Three configs that loaded but did not run as written are now errors: two
+  mote types with the same name (every node ran the first one's firmware),
+  a radio medium without a `type` (its ranges were ignored), and more than
+  16 plugins (the rest were dropped).
 
 ### Fixed
 - **A receiver exactly at the UDGM range now receives.**  The medium's
@@ -49,6 +59,8 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   names, as setting its ISPR bit does. The register was ignored, so an
   interrupt pended through it never ran. In the ARMv8-M Non-secure view it
   pends only lines `NVIC_ITNS` gives to Non-secure.
+- A config with an empty `test: {}` section was saved as a bare `test:`,
+  which did not load again.
 
 ## [0.5.0] — 2026-11-12
 

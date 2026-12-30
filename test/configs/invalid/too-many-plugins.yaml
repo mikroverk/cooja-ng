@@ -1,0 +1,25 @@
+# Plugins past the 16th used to be dropped and the run went ahead without them.
+version: 2
+timeout_ms: 1000
+plugins:
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+  - energest
+mote_types:
+  - { name: a, firmware: firmware/sky/hello-world.sky }
+nodes:
+  - { type: a, id: 1 }

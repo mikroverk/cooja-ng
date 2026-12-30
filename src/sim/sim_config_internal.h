@@ -20,4 +20,7 @@ const char *sim_config_yaml_last_error(void);
  * path.  Returns 0 if clean, -1 otherwise.  Runs on both formats. */
 int sim_config_validate_tree(const cJSON *root, int version, const char *path);
 
+/* The validator's schema table as a cJSON tree (caller frees). */
+cJSON *sim_config_schema_cjson(int version);
+
 #endif

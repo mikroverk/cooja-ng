@@ -60,6 +60,8 @@ extern int run_arm_decode_tests(int verbose);
 extern int run_arm_jit_tests(int verbose);
 extern int run_arm_idle_tests(int verbose);
 extern int run_config_convert(int argc, char **argv);
+extern int run_config_to_json(int argc, char **argv);
+extern int run_config_schema(int argc, char **argv);
 extern int run_config_roundtrip(int argc, char **argv);
 extern int run_config_reject(int argc, char **argv);
 extern int run_config_depth(int argc, char **argv);
@@ -131,6 +133,7 @@ static const char *const modes[] = {
     "arm-idle", "arm-jit", "arm-multinode", "bench", "cbor-json", "cc1200-mock-host",
     "cc2538-rfcore", "nrf52840-radio",
     "config-convert", "config-depth", "config-reject", "config-roundtrip",
+    "config-schema", "config-to-json",
     "correctness", "enc28j60-mock-host", "energest", "event-queue", "firmware", "fwvar",
     "mixed-multinode", "mock-host", "multinode", "mx25r6435f-mock-host",
     "nrf52840-dk-multinode", "nrf52840-dongle-multinode",
@@ -161,8 +164,8 @@ static void usage(FILE *f, const char *prog) {
     fprintf(f, "              nrf54l15-dk-multinode, tz-boot\n");
     fprintf(f, "Chips:        cc1200-mock-host, cc2538-rfcore, nrf52840-radio, mx25r6435f-mock-host, enc28j60-mock-host, nrf54l15-spim, mock-host\n");
     fprintf(f, "Kernel:       radio-medium, radio-bus, event-queue, timeline, cbor-json, renode-cosim, shell, fwvar, energest\n");
-    fprintf(f, "Config:       config-convert <in> <out.yaml> | config-roundtrip <config...> |\n");
-    fprintf(f, "              config-reject <config...> | config-depth\n");
+    fprintf(f, "Config:       config-convert <in> <out.yaml|-> | config-to-json <in> | config-schema [1|2] |\n");
+    fprintf(f, "              config-roundtrip <config...> | config-reject <config...> | config-depth\n");
     fprintf(f, "Combined:     all\n");
     fprintf(f, "Exit codes:   0 pass, 1 assertion, 2 invalid request, 6 wall timeout, 7 cancelled\n");
 }
@@ -478,6 +481,10 @@ int main(int argc, char **argv) {
 
     if (strcmp(mode, "config-convert") == 0)
         return run_config_convert(argc - 2, argv + 2);
+    if (strcmp(mode, "config-to-json") == 0)
+        return run_config_to_json(argc - 2, argv + 2);
+    if (strcmp(mode, "config-schema") == 0)
+        return run_config_schema(argc - 2, argv + 2);
     if (strcmp(mode, "config-roundtrip") == 0)
         return run_config_roundtrip(argc - 2, argv + 2) ? 1 : 0;
     if (strcmp(mode, "config-reject") == 0)
