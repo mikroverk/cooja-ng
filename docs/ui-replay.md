@@ -52,7 +52,9 @@ Producing the file:
   The path is checked (created if missing, not yet truncated) before the run starts, so one that
   cannot be written ends the run there, and a run that fails before recording begins leaves an
   existing recording at that path as it was. The recording ends when the run does — its end
-  (`-t`/`timeout_ms`), a test's verdict, a wall timeout, the first restart (the document keeps the
+  (`-t`/`timeout_ms`), a test's verdict, a wall timeout, simulated time stopping at one instant
+  (`CSIM_SPIN_LIMIT`: a `log` entry on the node's row, "simulated time stopped (N events)", marks
+  where), the first restart (the document keeps the
   run before it, since a replay has no way to rewind simulation time) — with a last delta for what
   happened since the previous one, and a full state even for a run too short to have had a
   broadcast. A tick in which simulation time has not moved (a paused run, an idle shell prompt)

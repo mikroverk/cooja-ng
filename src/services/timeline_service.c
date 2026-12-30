@@ -10,6 +10,7 @@
 #include "sim_runtime.h"
 
 #include <stddef.h>
+#include <stdio.h>
 
 static int timeline_service_init(sim_runtime_t *sim, const void *cfg,
                                  void **state) {
@@ -51,6 +52,13 @@ static void timeline_service_on_event(sim_runtime_t *sim, void *state,
         tl_frame_event_bytes(tl, node_id, ev->time_ns,
                              ev->u.frame.is_tx ? 1 : 0, ev->u.frame.summary,
                              ev->u.frame.bytes, ev->u.frame.bytes_len);  break;
+    case SIM_OBS_SIM_STALLED: {
+        char line[64];
+        snprintf(line, sizeof line, "simulated time stopped (%llu events)",
+                 (unsigned long long)ev->u.stall.events);
+        tl_log_event(tl, node_id, ev->time_ns, line);
+        break;
+    }
     default:
         break;
     }
