@@ -1416,6 +1416,14 @@ static uint8_t nrf54l_radio_rssisample_for(const nrf54l_radio_state_t *r) {
     return (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
 }
 
+/* The LQI, on the energy detector's scale: dBm - ED_RSSIOFFS, which
+ * nrf_802154 has as -92 for this chip, as for the nRF52840.  The driver multiplies it by 4. */
+#define NRF54L_ED_RSSIOFFS     (-92)
+static uint8_t nrf54l_radio_hw_lqi(int8_t rssi_dbm) {
+    int v = (int)rssi_dbm - NRF54L_ED_RSSIOFFS;
+    return (uint8_t)(v < 0 ? 0 : v);
+}
+
 static void nrf54l_radio_apply_shorts(nrf54l_radio_state_t *r, uint32_t after_event_bit) {
     if (!(r->shorts & after_event_bit)) return;
     switch (after_event_bit) {
@@ -1925,6 +1933,10 @@ void nrf54l_radio_receive_byte(nrf54l15_soc_t *soc, uint8_t byte) {
                     r->rx_fcs[0] == ieee802154_bitrev((uint8_t)((r->rx_crc >> 8) & 0xFF)) &&
                     r->rx_fcs[1] == ieee802154_bitrev((uint8_t)(r->rx_crc & 0xFF));
                 r->crcstatus = crc_ok ? 1 : 0;
+                /* The LQI takes the first FCS byte's place in RAM, as on the
+                 * nRF52840; the PHR counts the two FCS bytes. */
+                arm_write8(cpu, r->packetptr + (uint32_t)r->rx_offset - 2u,
+                           nrf54l_radio_hw_lqi(r->rx_rssi));
                 nrf54l_radio_fire_event(r, &r->evt_payload,  INT_PAYLOAD,  PUB_PAYLOAD);
                 nrf54l_radio_fire_event(r, &r->evt_end,      INT_END,      PUB_END);
                 nrf54l_radio_fire_event(r, &r->evt_phyend,   INT_PHYEND,   PUB_PHYEND);
@@ -3550,12 +3562,15 @@ static void nrf54l15_soc_reset(arm_platform_t *plat) {
         void *cbu = r->tx_user;
         void (*scb)(void *, int, int) = r->state_callback;   /* host wiring survives */
         void *scbu = r->state_user_data;
+        sim_channel_energy_fn efn = r->energy_fn;
+        void *efu = r->energy_user;
         uint32_t was = r->state;
         memset(r, 0, sizeof(*r));
         r->plat = p; r->dppi = &soc->dppi;
         r->irq_num_0 = irq0; r->irq_num_1 = irq1;
         r->tx_cb = cb; r->tx_user = cbu;
         r->state_callback = scb; r->state_user_data = scbu;
+        r->energy_fn = efn; r->energy_user = efu;
         r->state = was;                     /* so the reset's DISABLED is a transition */
         nrf54l_radio_note_state(r, NRF54L_RADIO_STATE_DISABLED);
         r->channel = -2;

@@ -29,6 +29,8 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
 - nRF54L15: RSSISTART, also through the ADDRESS_RSSISTART short, now samples
   the signal into RSSISAMPLE, as on the nRF52840.  RSSISAMPLE read 0, so
   every frame had an RSSI of 0 dBm.  RSSISTART no longer raises EDEND.
+- nRF54L15: the LQI replaces the first FCS byte of a received frame in RAM,
+  as on the nRF52840.  Drivers read the FCS byte as the LQI.
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at
   exactly `tx_range` as in range, but the byte filter for bytes outside a

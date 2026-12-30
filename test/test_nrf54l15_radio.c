@@ -86,9 +86,10 @@ static void rx_on(void) {
     ASSERT_EQ(rd(STATE), NRF54L_RADIO_STATE_RX, "RXEN and START: receiving");
 }
 
+#define PSDU 12
+
 /* A whole frame that arrives with the given level. */
 static void receive_frame(int8_t dbm) {
-    enum { PSDU = 12 };
     uint16_t crc = 0;
     soc->radio.rx_rssi = dbm;
     for (int i = 0; i < 4; i++) nrf54l_radio_receive_byte(soc, IEEE802154_PREAMBLE_BYTE);
@@ -120,6 +121,23 @@ static void test_frame_rssi(void) {
     ASSERT_EQ(rd(RSSISAMPLE), 88, "RSSISAMPLE: the next frame's -88 dBm");
 }
 
+/* The LQI replaces the first FCS byte in RAM.  The FCS byte stayed there, and
+ * the driver took it for the LQI. */
+static void test_frame_lqi(void) {
+    static const struct { int8_t dbm; int lqi; } level[] = {
+        { -65, 27 }, { -40, 52 }, { -92, 0 }, { -99, 0 },
+    };
+    for (int i = 0; i < 4; i++) {
+        setup();
+        rx_on();
+        receive_frame(level[i].dbm);
+        ASSERT_EQ(rd(CRCSTATUS), 1, "LQI: the frame is received");
+        ASSERT_EQ(arm_read8(cpu, BUFFER + PSDU - 1), level[i].lqi, "LQI: dBm + 92, at least 0");
+        ASSERT_EQ(arm_read8(cpu, BUFFER), PSDU, "LQI: the PHR is unchanged");
+        ASSERT_EQ(arm_read8(cpu, BUFFER + PSDU - 2), PSDU - 3, "LQI: the payload is unchanged");
+    }
+}
+
 /* Without the short nothing samples: the register keeps its value. */
 static void test_sample_only_on_request(void) {
     setup();
@@ -146,13 +164,30 @@ static void test_channel_rssi(void) {
     ASSERT_EQ(rd(EVENTS_EDEND), 1, "EDSTART: still ends with EDEND");
 }
 
+/* A reset clears the sample, but the radio still hears the channel. */
+static void test_reset(void) {
+    setup();
+    rx_on();
+    fake_dbm = -60;
+    wr(TASKS_RSSISTART, 1);
+    ASSERT_EQ(rd(RSSISAMPLE), 60, "before the reset: -60 dBm");
+    arm_platform_reset_peripherals(&plat);
+    ASSERT_EQ(rd(RSSISAMPLE), 0, "reset: RSSISAMPLE cleared");
+    run_for(1000 * US);
+    rx_on();
+    wr(TASKS_RSSISTART, 1);
+    ASSERT_EQ(rd(RSSISAMPLE), 60, "after the reset: the channel is still heard");
+}
+
 int run_nrf54l15_radio_tests(int verbose) {
     (void)verbose;
     printf("=== nRF54L15 RADIO: signal strength ===\n");
     passed = failed = 0;
     test_frame_rssi();
+    test_frame_lqi();
     test_sample_only_on_request();
     test_channel_rssi();
+    test_reset();
     if (plat_live) arm_platform_destroy(&plat);
     plat_live = false;
     printf("  %d passed, %d failed\n", passed, failed);
