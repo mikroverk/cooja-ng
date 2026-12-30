@@ -231,6 +231,13 @@ jobs:
         # config needs the config-v2 `external.args` block (M3).
         run: JAM_PERIOD_MS=2 ./build/test_runner test configs/test-ext-jammer-sky.json -q
 
+      - name: UDGM range boundary (Sky pair exactly at tx_range)
+        # A receiver exactly at tx_range is in range on every medium path.
+        # The preamble byte filter used to be strict while the neighbour
+        # lists and reception probability were inclusive, so this pair
+        # never exchanged a frame.
+        run: ./build/test_runner test configs/test-udgm-boundary-sky.yaml -q
+
       - name: Cross-platform interoperation (Sky + CC2538 + nRF52840 on one DAG)
         # Three CPU architectures and three radio models in one csim
         # simulation. The control for the co-simulation work below: if this
@@ -242,6 +249,11 @@ jobs:
         # unicast it sends needs the CC2538's auto-ACK 192 us after the
         # frame ends; an ACK sent early fails the MAC layer and the run.
         run: ./build/test_runner test configs/test-mixed-platform-line.yaml -q
+
+      - name: JS write() ends the line on an emulated mote
+        # Cooja's MspSerial.writeString appends a newline; without it a
+        # line-based shell (here OpenThread's CLI) never runs the command.
+        run: ./build/test_runner test configs/test-js-write-cc2538dk.yaml -q
 
       - name: Link-layer ACK timing across platforms (pcap, tools/check-acks.py)
         # No ACK may start before its sender's TX-to-RX turnaround is over

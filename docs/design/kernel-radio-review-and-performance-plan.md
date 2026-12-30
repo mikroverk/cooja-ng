@@ -261,7 +261,7 @@ PR #91: silicon would not have heard it, so the sender sees the miss.
 - `native_yield_callback` / `native_step_until_ns` (`runner :1315–1374`,
   `native_node.c:356–373`) would run other natives' ticks and hand an ACK
   back with zero air time — dead today (no caller reaches native
-  `step_until`), a landmine.
+  `step_until`), a landmine.  **Removed** (R4).
 
 ### F17 (A) — sub-GHz byte clock re-armed on every preamble byte (**fixed by PR #67**)
 
@@ -897,7 +897,9 @@ functional gate (all must still associate/converge/round-trip).
   dispatched event and pass the horizon as a parameter; audit the readers
   listed under F14.
 - `msp_mote_serial_input` (F15): re-pin `last_execute_us` from kernel time.
-- Remove `native_yield_callback` / `native_step_until_ns`.
+- **DONE** Remove `native_yield_callback` / `native_step_until_ns` (with
+  `compute_next_wakeup`, `native_next_wakeup_ns` and the `native_yield`
+  hook; the native `step_until` op is empty).
 - Fix `CSIM_PHASE_TIMING` labels (F16), or replace it with the event-kind
   counters from §4.1 (cheap, always-on, far more informative than a
   wall-clock split).

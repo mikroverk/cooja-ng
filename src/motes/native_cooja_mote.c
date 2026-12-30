@@ -8,13 +8,12 @@
  * substitutions: slot-indexed helpers take the node pointer,
  * native_had_tx[]/native_exec_had_tx globals become node fields,
  * `verbose` reads *env->verbose, and the TSCH channel push goes
- * through env->native_channel_sync.  The yield callback stays in the
- * runner (cross-node ACK-turnaround policy) and arrives via
- * env->native_yield.
+ * through env->native_channel_sync.
  */
 #include "mote_impl.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ============================================================
@@ -39,8 +38,6 @@ int native_cooja_mote_boot(mixed_node_t *node, int slot,
     nat->rf_tx_callback_data = node;
     nat->rf_frame_callback = env->rf_frame;
     nat->rf_frame_callback_data = node;
-    nat->yield_callback = env->native_yield;
-    nat->yield_callback_data = node;
 
     /* Reset the RX assembler */
     native_rx_assembler_reset(&nat->rx_asm);
@@ -142,6 +139,11 @@ static void tick_one_native(mixed_node_t *mnode, int64_t sim_ns) {
     native_node_t *nat = &mnode->plat.native;
     nat->sim_time_ns = sim_ns;
     native_node_set_clocks(nat, sim_ns);
+    /* The firmware runs its rtimer only when the expiration equals the
+     * current tick count exactly (see native_next_wakeup_after_tick). */
+    nat->rtimer_due_at_tick =
+        *nat->simRtimerPending &&
+        *nat->simRtimerNextExpirationTime == *nat->simRtimerCurrentTicks;
 
     if (nat->radio_is_transmitting && sim_ns >= nat->radio_tx_end_ns) {
         nat->radio_is_transmitting = false;
@@ -193,8 +195,77 @@ static void tick_one_native(mixed_node_t *mnode, int64_t sim_ns) {
         mnode->env->native_channel_sync(mnode->slot, *nat->simRadioChannel);
 }
 
+static int native_rtimer_trace = -1;
+
+static bool native_rtimer_trace_enabled(void) {
+    if (native_rtimer_trace < 0) {
+        const char *env = getenv("CSIM_NATIVE_RTIMER_TRACE");
+        native_rtimer_trace = (env && env[0] && strcmp(env, "0") != 0);
+    }
+    return native_rtimer_trace != 0;
+}
+
+/* When the mote must wake for its pending rtimer, given that a tick at
+ * `now` has just ended; INT64_MAX when the rtimer is no reason to wake it.
+ *
+ * The firmware runs its rtimer from a thread of its own, resumed at every
+ * tick, and only when the expiration equals the current tick count
+ * exactly.  Waking the mote at the expiration time works for an rtimer in
+ * the future.  Two cases need more:
+ *
+ *  - An rtimer that is already overdue (set to a time that has passed, or
+ *    left due while the firmware could not run it) would never match:
+ *    simulated time cannot go back to it.  Its expiration is moved up to
+ *    the current tick count and the mote woken now, so the rtimer runs at
+ *    the current time.  Firmware that clamps a late rtimer itself never
+ *    exports one.
+ *
+ *  - An rtimer that was due at the start of the tick and still is after
+ *    it was passed up by the firmware: its rtimer thread is inside a
+ *    busy-wait in an rtimer callback, and the busy-wait cannot end before
+ *    the time moves.  Waking the mote again at this instant would repeat
+ *    the same tick forever, so the rtimer is no reason to wake it now; the
+ *    busy-wait's own wakeup moves time on, the rtimer is overdue then and
+ *    runs once the callback has returned.  A callback that sets a new
+ *    rtimer for exactly the current time looks the same, and that rtimer
+ *    waits for the mote's next wakeup too. */
+static int64_t native_rtimer_wakeup_after_tick(mixed_node_t *mnode,
+                                               int64_t now) {
+    native_node_t *nat = &mnode->plat.native;
+    uint64_t now_ticks = *nat->simRtimerCurrentTicks;
+    uint64_t expiry = *nat->simRtimerNextExpirationTime;
+
+    if ((int64_t)(expiry - now_ticks) > 0)
+        return (int64_t)expiry * 1000LL;
+
+    if (expiry != now_ticks) {
+        *nat->simRtimerNextExpirationTime = now_ticks;
+        if (native_rtimer_trace_enabled())
+            fprintf(stderr, "[native-rtimer] t=%.6f node %d: rtimer due at "
+                    "%.6f s is overdue; runs now\n", (double)now / 1e9,
+                    mnode->id, (double)expiry / 1e6);
+        return now;
+    }
+
+    if (!nat->rtimer_due_at_tick)
+        return now;
+
+    if (native_rtimer_trace_enabled())
+        fprintf(stderr, "[native-rtimer] t=%.6f node %d: rtimer due now was "
+                "passed up; not woken again at this instant\n",
+                (double)now / 1e9, mnode->id);
+    else if (!nat->rtimer_passed_up_noted)
+        fprintf(stderr, "NOTE: node %d: an rtimer due at %.6f s could not run "
+                "(busy-wait in an rtimer callback); it runs when the "
+                "callback returns (further notes for this node are "
+                "suppressed)\n", mnode->id, (double)now / 1e9);
+    nat->rtimer_passed_up_noted = true;
+    return INT64_MAX;
+}
+
 /* Compute a native node's next wakeup time after a tick.
- * Exactly matches COOJA's ContikiClock.doActionsAfterTick().  The caller
+ * Matches COOJA's ContikiClock.doActionsAfterTick(), except for a late
+ * rtimer (native_rtimer_wakeup_after_tick).  The caller
  * schedules the returned time with sim_schedule_mote_wakeup_if_earlier so
  * a requestImmediateWakeup already scheduled by RF delivery detection is
  * never overridden (M12: this is the native execute() op's return value). */
@@ -207,8 +278,7 @@ static int64_t native_next_wakeup_after_tick(mixed_node_t *mnode) {
 
     /* rtimer has priority (exact µs timing) */
     if (*nat->simRtimerPending) {
-        int64_t rt = (int64_t)(*nat->simRtimerNextExpirationTime) * 1000LL;
-        if (rt <= now) rt = now;
+        int64_t rt = native_rtimer_wakeup_after_tick(mnode, now);
         if (rt < next) next = rt;
     }
 
@@ -293,8 +363,15 @@ static int64_t native_mote_execute(sim_mote_t *m, int64_t now_ns) {
     return native_next_wakeup_after_tick(node);
 }
 
+/* A native mote advances only through execute(): one tick at the
+ * kernel's time, with the next wakeup returned to the kernel, which
+ * keeps time from moving backwards.  The bus asks for step_until only
+ * from receivers with RX_TICKING_STEP or DRAIN_MINI_STEP, or that
+ * take BATCH delivery, and a native mote is none of these, so
+ * nothing calls this. */
 static void native_mote_step_until(sim_mote_t *m, int64_t target) {
-    native_step_until_ns(&MOTE_IMPL(m)->plat.native, target);
+    (void)m;
+    (void)target;
 }
 
 /* Native motes: append into the mote's pending serial buffer (the
