@@ -748,11 +748,21 @@ jobs:
       # anchor, "Norway" boolean, hex, second document, ... — is refused;
       # and a YAML twin simulates byte-identically to its JSON original.
       - name: Config round-trip (every config, JSON and YAML, through the writer)
-        run: ./build/test_runner config-roundtrip configs/*.json configs/*.yaml examples/*.yaml test/configs/yaml-features.yaml
+        run: ./build/test_runner config-roundtrip configs/*.json configs/*.yaml examples/*.yaml test/configs/yaml-features.yaml test/configs/test-section-empty.yaml
       - name: Config rejection (every invalid fixture must fail to load)
         run: ./build/test_runner config-reject test/configs/invalid/*
       - name: Config nesting cap (YAML and JSON agree at 1000 levels; 200000 refused, not a crash)
         run: ./build/test_runner config-depth
+      - name: Config output for tools (YAML on stdout, JSON, schema)
+        run: |
+          set -o pipefail
+          ./build/test_runner config-convert examples/rpl-udp-sky.yaml file.yaml
+          ./build/test_runner config-convert examples/rpl-udp-sky.yaml - > stdout.yaml
+          cmp file.yaml stdout.yaml
+          ./build/test_runner config-to-json stdout.yaml |
+            python3 -c 'import json, sys; assert json.load(sys.stdin)["mote_types"]'
+          ./build/test_runner config-schema |
+            python3 -c 'import json, sys; assert json.load(sys.stdin)["nodes"]["fields"]["id"]["type"] == "n"'
       - name: Config JSON <-> YAML equivalence (chain-4node-sky, JS hello)
         run: |
           tools/check-config-equivalence.sh configs/chain-4node-sky-v2.json configs/chain-4node-sky.yaml

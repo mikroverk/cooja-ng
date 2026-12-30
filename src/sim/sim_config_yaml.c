@@ -534,6 +534,24 @@ static int validate_object(const cJSON *obj, const schema_t *sc,
     return *errors ? -1 : 0;
 }
 
+/* The schema table as JSON: {key: {"type": code[, "fields": {...}]}}, with
+ * the type codes above.  For tools that must keep up with it. */
+static cJSON *schema_to_cjson(const schema_t *sc) {
+    cJSON *o = cJSON_CreateObject();
+    for (const field_t *f = sc->fields; f->key; f++) {
+        char code[2] = { f->type, '\0' };
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddStringToObject(x, "type", code);
+        if (f->sub) cJSON_AddItemToObject(x, "fields", schema_to_cjson(f->sub));
+        cJSON_AddItemToObject(o, f->key, x);
+    }
+    return o;
+}
+
+cJSON *sim_config_schema_cjson(int version) {
+    return schema_to_cjson(version >= 2 ? &root_v2_schema : &root_v1_schema);
+}
+
 int sim_config_validate_tree(const cJSON *root, int version, const char *path) {
     int errors = 0;
     if (!cJSON_IsObject(root)) {
@@ -924,6 +942,14 @@ int sim_config_write_yaml(const sim_normalized_config_t *cfg, FILE *f,
 
     if (cfg->has_test) {
         const sim_test_config_t *t = &cfg->test;
+        /* A present-but-empty section must stay a mapping: a bare "test:"
+         * reads back as null, which the validator refuses. */
+        if (!t->description[0] && !cfg->js_script_path[0] && !cfg->js_script_inline &&
+            !t->timeout_is_success && !t->step_count && !t->fail_on_count &&
+            !t->validator_count && !t->action_count) {
+            fputs("\ntest: {}\n", f);
+            return ferror(f) ? -1 : 0;
+        }
         fputs("\ntest:\n", f);
         if (t->description[0]) { fputs("  description: ", f); put_str(f, t->description); fputc('\n', f); }
         if (cfg->js_script_path[0]) { fputs("  js_script: ", f); put_path(f, cfg, base, cfg->js_script_path); fputc('\n', f); }

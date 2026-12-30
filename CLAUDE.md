@@ -171,7 +171,9 @@ Once it is published, work through
                                          # hex, 2nd document, wrong type ...) MUST fail to load — fail loudly
 ./build/test_runner config-depth           # nesting cap: YAML and JSON both parse 999 nested lists, refuse
                                          # 1000, and refuse 200000 without exhausting the stack
-./build/test_runner config-convert in.json out.yaml        # canonical v2 YAML
+./build/test_runner config-convert in.json out.yaml        # canonical v2 YAML ('-' = stdout)
+./build/test_runner config-to-json in.yaml                 # the validated file as JSON (for tools without a YAML parser)
+./build/test_runner config-schema                          # the validator's schema table as JSON (keys + types)
 
 # Determinism gates. check-determinism.sh runs ONE simulation twice and diffs
 # the two runs (is a run reproducible? CI runs it). check-baseline.sh asks

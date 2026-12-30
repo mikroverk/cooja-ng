@@ -64,6 +64,9 @@ It works without a config too: `test_runner mixed-multinode a.sky b.sky
 
 ```sh
 ./build/test_runner config-convert   old.json new.yaml     # canonical v2 YAML, header says where it came from
+./build/test_runner config-convert   old.json -            # the same on stdout
+./build/test_runner config-to-json   setup.yaml            # the validated file as JSON, for tools without a YAML parser
+./build/test_runner config-schema                          # every key the validator accepts, with its type, as JSON (add 1 for v1)
 ./build/test_runner config-roundtrip configs/*.json configs/*.yaml  # load -> YAML -> load must be lossless + idempotent
 ./build/test_runner config-reject    test/configs/invalid/*         # every file must be refused
 ```
@@ -72,6 +75,12 @@ The writer always emits **v2**: a v1 config is lifted (mote types are
 synthesized from the distinct firmware paths, keeping the order of any
 existing `mote_types` so `getMoteTypes()[i]` in a JS script still refers to
 the same type).
+
+`config-to-json` prints the file's own keys (its version, unexpanded `layout`
+entries, paths as written), and only if the file loads. In `config-schema`,
+`type` is `s` string, `n` number, `b` boolean, `o` object, `a` list of
+objects or `S` list of strings; `fields` holds the keys of a nested object or
+of each list entry.
 
 ## Running a config: options
 
