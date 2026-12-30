@@ -471,6 +471,25 @@ static void test_rx_calibration_drops(void) {
     ASSERT_EQ(rf->rx_bytes_dropped, 0, "frame after calibration: nothing dropped");
 }
 
+/* The RSSI appended to a frame is on the RSSI register's scale, dBm + 73, and
+ * drivers subtract 73 from it.  It was the plain dBm value, which Contiki-NG
+ * turned into 118 for -65 dBm. */
+static void test_appended_rssi(void) {
+    static const int dbm[] = { -30, -65, -73, -97 };
+    for (int i = 0; i < 4; i++) {
+        setup_off();
+        run_to_ns(T_ON);
+        strobe(CSP_ISRXON);
+        rf->rx_rssi = (int8_t)dbm[i];
+        uint8_t psdu[64];
+        int n = plain_frame(psdu, 4);
+        deliver(T_ON + 200000, psdu, n);
+        ASSERT(got_frame(), "appended RSSI: frame received");
+        ASSERT_EQ((int8_t)rf->rxfifo[n - 1] - 73, dbm[i], "appended RSSI: dBm + 73");
+    }
+    ASSERT_EQ(rf->rxfifo[1 + 2], 4, "appended RSSI: the frame before it is unchanged");
+}
+
 /* RSSI_VALID, and the CCA bit with it, rises 8 symbol periods after SFD
  * search starts, and drops when the receiver is turned off. */
 static void test_rssi_valid(void) {
@@ -906,6 +925,7 @@ int run_cc2538_rfcore_tests(int verbose) {
     test_strobe_ends_batch();
     test_off_until_rxon();
     test_rx_calibration_drops();
+    test_appended_rssi();
     test_rssi_valid();
     test_rssi_valid_restarts();
     test_rfoff_stops_reception();

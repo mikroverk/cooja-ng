@@ -22,6 +22,13 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   unchanged.
 
 ### Fixed
+- CC2538: the RSSI appended to a received frame now has the chip's offset of
+  73, like the RSSI register.  Contiki-NG read -65 dBm as 118 dBm,
+  and so started every link with the best ETX: RPL ranks change in networks
+  with CC2538 motes.
+- nRF54L15: RSSISTART, also through the ADDRESS_RSSISTART short, now samples
+  the signal into RSSISAMPLE, as on the nRF52840.  RSSISAMPLE read 0, so
+  every frame had an RSSI of 0 dBm.  RSSISTART no longer raises EDEND.
 - **A receiver exactly at the UDGM range now receives.**  The medium's
   neighbour lists, reach test and reception probability counted a node at
   exactly `tx_range` as in range, but the byte filter for bytes outside a

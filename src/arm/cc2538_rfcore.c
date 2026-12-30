@@ -1238,11 +1238,14 @@ void cc2538_rfcore_receive_byte(cc2538_rfcore_t *rf, uint8_t byte) {
                     rf->rx_fcs[1] == bitrev(rf->rx_crc & 0xFF);
                 /* Frame complete.  On real CC2538 hardware the last two
                  * FCS bytes in RXFIFO are replaced with metadata:
-                 *   byte N-1 = RSSI (signed, we use a fixed value)
+                 *   byte N-1 = RSSI (signed, dBm + 73)
                  *   byte N   = CRC_OK (bit 7) | CORR/LQI (bits 6:0)
                  * The firmware checks CRC_OK before accepting a frame. */
                 if (rf->rxfifo_len >= 2 && !rf->rx_overflow) {
-                    rf->rxfifo[rf->rxfifo_len - 2] = (uint8_t)(int8_t)rf->rx_rssi; /* RSSI */
+                    /* On the scale of the RSSI register: drivers subtract the
+                     * offset from both. */
+                    rf->rxfifo[rf->rxfifo_len - 2] =
+                        (uint8_t)(int8_t)(rf->rx_rssi + RF_RSSI_OFFSET);
                     /* Derive LQI from RSSI: map [-10..-90] -> [100..20]
                      * dist_ratio = -(rssi + 10) / 80; lqi = 100 - dist_ratio * 80 */
                     int lqi = (int)rf->rx_rssi + 110;
