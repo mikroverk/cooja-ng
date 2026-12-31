@@ -580,6 +580,42 @@ static void test_per_frame_cache_consistent_within_frame(void) {
  * are NOT yet in a tracked frame, so they take the dist-only path
  * (dist 0 < tx_range -> pass). After SFD (which itself is the SFD-byte
  * trigger), bytes belong to the tracked frame and drop. */
+/* The bus offers each byte to every receiver.  Tracked once per receiver, the
+ * tracker lost the frame's end from three receivers on: a dropped frame's
+ * later bytes were delivered, and an accepted one could stop midway. */
+static void test_no_partial_frames_with_many_receivers(void) {
+    enum { RECEIVERS = 5, PAYLOAD = 60 };
+    static radio_medium_t rm;
+    radio_medium_init(&rm, RECEIVERS + 1);
+    radio_medium_configure_udgm(&rm, 100.0, 100.0, 1.0, 0.5);
+    radio_medium_set_seed(&rm, 7);
+    for (int i = 0; i <= RECEIVERS; i++) {
+        radio_medium_set_position(&rm, i, i ? 99.0 : 0.0, 0.0);
+        radio_medium_set_channel(&rm, i, 26);
+    }
+    radio_medium_compute_neighbors(&rm);
+    int whole = 0, none = 0, partial = 0;
+    for (int f = 0; f < 200; f++) {
+        int got[RECEIVERS + 1] = {0};
+        for (int i = 0; i < 6 + PAYLOAD; i++) {
+            /* Zeros in the payload look like a preamble to a lost tracker. */
+            uint8_t byte = i < 4 ? 0x00 : i == 4 ? 0x7A : i == 5 ? PAYLOAD
+                         : (i + f) % 3 ? 0x00 : 0x7A;
+            radio_medium_track_byte(&rm, 0, 0, byte);
+            for (int r = 1; r <= RECEIVERS; r++)
+                if (radio_medium_filter_tracked_byte(&rm, 0, 0, r, 0) && i >= 5)
+                    got[r]++;
+        }
+        for (int r = 1; r <= RECEIVERS; r++) {
+            if (got[r] == PAYLOAD + 1) whole++;
+            else if (got[r] == 0) none++;
+            else partial++;
+        }
+    }
+    ASSERT_EQ(partial, 0, "every frame is delivered whole or not at all");
+    ASSERT(whole > 400 && none > 400, "about half of 1000 are delivered");
+}
+
 static void test_zero_tx_ratio_drops_all_data_bytes(void) {
     static radio_medium_t rm;  /* static: too big for the stack at SIM_MAX_NODES */
     radio_medium_init(&rm, 2);
@@ -1415,6 +1451,7 @@ int run_radio_medium_tests(int verbose) {
     test_frame_loss_deterministic_with_seed();
     test_rx_ratio_attenuates_with_distance();
     test_per_frame_cache_consistent_within_frame();
+    test_no_partial_frames_with_many_receivers();
     test_zero_tx_ratio_drops_all_data_bytes();
 
     /* Frame tracker — IEEE 802.15.4 */

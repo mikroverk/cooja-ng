@@ -317,6 +317,15 @@ bool radio_medium_filter_byte(radio_medium_t *rm, int sender, int receiver, uint
 bool radio_medium_filter_byte_radio(radio_medium_t *rm,
     int sender, int sender_radio, int receiver, int receiver_radio, uint8_t byte);
 
+/* The two halves of the filter above, for a byte with several receivers.
+ * Track each byte exactly once, also if nobody receives it, and then ask for
+ * each receiver.  Tracking a byte once per receiver loses the frame's
+ * boundaries: from three receivers on, a dropped frame arrived in part. */
+void radio_medium_track_byte(radio_medium_t *rm, int sender, int sender_radio,
+                             uint8_t byte);
+bool radio_medium_filter_tracked_byte(radio_medium_t *rm,
+    int sender, int sender_radio, int receiver, int receiver_radio);
+
 /*
  * Frame-level filter: decides whether a frame from sender (radio 0)
  * should be delivered to receiver (radio 0). Uses probabilistic loss

@@ -1686,6 +1686,46 @@ static void test_frame_no_collision_when_clear(void) {
     ASSERT_EQ(f.rx[1].recv_count, n, "clear: all bytes delivered");
 }
 
+/* On a lossy medium each of several receivers gets a frame whole or hears its
+ * preamble only.  The bus once tracked each byte per receiver, and from three
+ * receivers on, dropped frames arrived in part. */
+static void test_lossy_frames_whole_or_not_at_all(void) {
+    enum { RECEIVERS = 5, PREAMBLE = 4, PAYLOAD = 60, FRAMES = 200 };
+    static fixture_t f;
+    fx_init(&f, RECEIVERS + 1);
+    radio_medium_t *rm = &f.sim.radio_medium;
+    radio_medium_configure_udgm(rm, 100.0, 100.0, 1.0, 0.5);
+    radio_medium_set_seed(rm, 7);
+    for (int i = 0; i <= RECEIVERS; i++) {
+        radio_medium_set_position(rm, i, i ? 99.0 : 0.0, 0.0);
+        radio_medium_set_channel(rm, i, 26);
+        sim_radio_bus_register(&f.bus, i, &mock_ops, &f.rx[i],
+                               i ? SIM_RADIO_DELIVERY_SYNC
+                                 : SIM_RADIO_DELIVERY_PER_BYTE, 0);
+    }
+    radio_medium_compute_neighbors(rm);
+
+    int whole = 0, none = 0, partial = 0;
+    for (int n = 0; n < FRAMES; n++) {
+        for (int r = 1; r <= RECEIVERS; r++) f.rx[r].recv_count = 0;
+        for (int i = 0; i < PREAMBLE + 2 + PAYLOAD; i++) {
+            /* Zeros in the payload look like a preamble to a lost tracker. */
+            uint8_t byte = i < PREAMBLE ? 0x00 : i == PREAMBLE ? 0x7A
+                         : i == PREAMBLE + 1 ? PAYLOAD
+                         : (i + n) % 3 ? 0x00 : 0x7A;
+            sim_radio_bus_tx_byte(&f.bus, &f.sim, 0, 0, byte);
+        }
+        for (int r = 1; r <= RECEIVERS; r++) {
+            int got = f.rx[r].recv_count;
+            if (got == PREAMBLE + 2 + PAYLOAD) whole++;
+            else if (got == PREAMBLE) none++;
+            else partial++;
+        }
+    }
+    ASSERT_EQ(partial, 0, "no receiver gets a part of a frame");
+    ASSERT(whole > 400 && none > 400, "about half of 1000 arrive");
+}
+
 static void test_frame_backpressure_queue(void) {
     /* RXFIFO too small: frame_complete mini-steps the receiver once, and
      * (still full) queues the frame instead of delivering. */
@@ -1900,6 +1940,7 @@ int run_radio_bus_tests(int verbose) {
     test_native_mote_radio_off_reads_busy();
     test_frame_collision_window();
     test_frame_no_collision_when_clear();
+    test_lossy_frames_whole_or_not_at_all();
     test_frame_backpressure_queue();
     test_frame_ack_window_sender();
     test_capture_frame_info_phr_len();

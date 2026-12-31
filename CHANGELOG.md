@@ -20,6 +20,15 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   firmware, channels or the protocol.  `cngsim new`'s layout check now
   uses the same links, with the range the file names; what it writes is
   unchanged.
+- **A run whose simulated time stops is ended, not left hanging.**  When
+  a node keeps asking to run at the instant it is at, time never moves
+  and the event pump never returns.  The kernel now counts the events in
+  a row at one instant; at `CSIM_SPIN_LIMIT` (default 1,000,000; 0 turns
+  it off) it ends the run, names the node that held time there and
+  exits with 5 (guest failure); `cngsim` says `STALLED`.  The longest
+  run of events at one instant in any checked-in config is under 128
+  (100 nodes waking together), and the count is deterministic: a run
+  stalls at the same event every time.
 
 ### Changed
 - **Up to 1024 nodes in one simulation, from 128.**  Six tables carried
@@ -39,6 +48,14 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   lost the whole update without a word.
 
 ### Fixed
+- **A lossy medium delivers a frame whole or not at all.**  The bus advanced
+  the sender's frame tracker once per receiver instead of once per byte, so
+  with three or more emulated receivers in range the tracker lost the frame's
+  boundaries: dropped frames arrived in part, and a receiver could stay in a
+  frame that never ended, unable to send, until the next one.  Setups without
+  loss are not affected.  With `success_ratio_rx: 0.6`, a nine-node Sky
+  `rpl-udp` grid had service interruptions of over 30 s in 11 of 50 seeds
+  before and in none after.
 - **A late rtimer on a native (Cooja) mote no longer stops simulated
   time.**  The mote was woken at the current time for an rtimer whose
   expiration had already passed, but its firmware runs an rtimer only at
@@ -50,6 +67,11 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   the callback returns, with firmware built before or after
   contiki-ng#3353.  `tools/check-native-rtimer.sh` is the regression test;
   `CSIM_NATIVE_RTIMER_TRACE=1` logs each late rtimer.
+- **`--wall-timeout` and Ctrl-C now end a run whose simulated time has
+  stopped.**  Both were checked only between calls into the event pump,
+  and a pump call that never reaches its horizon never came back to
+  them; a stalled native mote ran on past `--wall-timeout` until it was
+  killed.  The pump now asks between events (every 4096).
 - **A test script's `TIMEOUT` fires at its time, and the summary reports
   the time simulated.**  The loop checked the timeout once per step and
   stepped from event to event, so with no mote event at the `TIMEOUT`
