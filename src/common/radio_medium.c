@@ -658,19 +658,29 @@ int8_t radio_medium_get_rssi(const radio_medium_t *rm, int sender, int receiver)
 
 /* --- Byte-level filter --- */
 
+void radio_medium_track_byte(radio_medium_t *rm, int sender, int sender_radio,
+                             uint8_t byte) {
+    if (rm->type == RADIO_MEDIUM_NONE) return;
+    if (!valid_node(rm, sender) || !valid_radio(sender_radio)) return;
+    track_byte(rm, sender, sender_radio, byte);
+}
+
 bool radio_medium_filter_byte_radio(radio_medium_t *rm,
     int sender, int sender_radio, int receiver, int receiver_radio, uint8_t byte) {
+    if (valid_node(rm, receiver) && valid_radio(receiver_radio))
+        radio_medium_track_byte(rm, sender, sender_radio, byte);
+    return radio_medium_filter_tracked_byte(rm, sender, sender_radio,
+                                            receiver, receiver_radio);
+}
+
+bool radio_medium_filter_tracked_byte(radio_medium_t *rm,
+    int sender, int sender_radio, int receiver, int receiver_radio) {
     /* NONE type: pass everything through */
     if (rm->type == RADIO_MEDIUM_NONE)
         return !(__builtin_expect(rm->link_blocked != NULL, 0) &&
                  radio_medium_link_blocked(rm, sender, receiver));
     if (!valid_node(rm, sender) || !valid_node(rm, receiver)) return true;
     if (!valid_radio(sender_radio) || !valid_radio(receiver_radio)) return true;
-
-    /* Track frame boundaries for this (sender, sender_radio) — needs to
-     * happen even on dropped bytes so the tracker stays in sync with the
-     * sender's byte stream. */
-    track_byte(rm, sender, sender_radio, byte);
 
     if (__builtin_expect(rm->link_blocked != NULL, 0) &&
         radio_medium_link_blocked(rm, sender, receiver))
