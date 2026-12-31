@@ -100,6 +100,11 @@ Only ALS is supported by Contiki-NG.
   with that chip's MAC and die-ID words blanked and per-node MAC words overlaid.
 - CCFG overrides the IEEE address when any byte of `CCFG:IEEE_MAC_0/1` is not `0xFF`;
   otherwise FCFG1 `MAC_15_4_0/1` is used, which csim seeds per node (00:12:4b:00:<id>:<id>).
+- Contiki-NG pings the watchdog by clearing the interrupt, which also resets the counter,
+  and it doesn't require unlocking the watchdog's registers (`ti_lib_watchdog_int_clear()`,
+  https://github.com/contiki-ng/contiki-ng/pull/1495, verified with the hardware).
+  As opposed to the simplelink platform: there Contiki-NG unlocks, reloads, and locks
+  the watchdog.
 
 ## Reference firmware
 
