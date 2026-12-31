@@ -1417,6 +1417,53 @@ static void test_partial_registration_pairs_via_channel(void) {
 
 /* ==================================================================== */
 
+/* --- Links cut by hand (the shell's `link a b off|on`) --- */
+
+/* Restoring the last cut link freed the neighbour tables with the cut-link
+ * table, and the next frame crashed. */
+static void test_link_restore_keeps_the_medium(void) {
+    static radio_medium_t rm;
+    radio_medium_init(&rm, 2);
+    radio_medium_configure_udgm(&rm, 50.0, 50.0, 1.0, 1.0);
+    radio_medium_set_position(&rm, 1, 10.0, 0.0);
+    radio_medium_compute_neighbors(&rm);
+    radio_medium_set_link_blocked(&rm, 0, 1, true);
+    ASSERT(!radio_medium_filter_frame(&rm, 0, 1), "cut link: no delivery");
+    ASSERT(radio_medium_filter_frame(&rm, 1, 0), "cut one way: the other way delivers");
+    radio_medium_set_link_blocked(&rm, 0, 1, false);
+    ASSERT(rm.link_blocked == NULL, "last link restored: table freed");
+    ASSERT(rm.neighbors && rm.interference_neighbors && rm.rx_decisions,
+           "last link restored: the medium keeps its tables");
+    if (rm.neighbors) {
+        ASSERT_EQ(rm.neighbors[0].count, 1, "restored: neighbours unchanged");
+        ASSERT(radio_medium_filter_frame(&rm, 0, 1), "restored link delivers");
+    }
+    radio_medium_destroy(&rm);
+}
+
+/* A row held 128 receivers: a cut to a higher one landed in the next
+ * sender's row, or past the table's end. */
+static void test_link_cut_is_exact_at_any_slot(void) {
+    static const int pair[][2] = {
+        { 0, 1 }, { 0, 127 }, { 0, 128 }, { 0, RADIO_MEDIUM_MAX_NODES - 1 },
+        { RADIO_MEDIUM_MAX_NODES - 1, RADIO_MEDIUM_MAX_NODES - 2 },
+    };
+    static radio_medium_t rm;
+    for (size_t i = 0; i < sizeof(pair) / sizeof(pair[0]); i++) {
+        radio_medium_init(&rm, RADIO_MEDIUM_MAX_NODES);
+        radio_medium_set_link_blocked(&rm, pair[i][0], pair[i][1], true);
+        int cut = 0;
+        for (int s = 0; s < RADIO_MEDIUM_MAX_NODES; s++)
+            for (int r = 0; r < RADIO_MEDIUM_MAX_NODES; r++)
+                cut += radio_medium_link_blocked(&rm, s, r);
+        ASSERT(radio_medium_link_blocked(&rm, pair[i][0], pair[i][1]), "the link is cut");
+        ASSERT_EQ(cut, 1, "and no other link is");
+        radio_medium_set_link_blocked(&rm, pair[i][0], pair[i][1], false);
+        ASSERT(rm.link_blocked == NULL, "restored: no link is cut");
+        radio_medium_destroy(&rm);
+    }
+}
+
 int run_radio_medium_tests(int verbose) {
     (void)verbose;
     printf("=== radio_medium_t Unit Tests ===\n");
@@ -1496,6 +1543,10 @@ int run_radio_medium_tests(int verbose) {
     test_unregistered_radio_falls_back_to_channel_heuristic();
     test_nonzero_slot_drops_unregistered_receiver();
     test_partial_registration_pairs_via_channel();
+
+    /* Cut links */
+    test_link_restore_keeps_the_medium();
+    test_link_cut_is_exact_at_any_slot();
 
     printf("\n--- Results: %d passed, %d failed ---\n\n", passed, failed);
     return failed;

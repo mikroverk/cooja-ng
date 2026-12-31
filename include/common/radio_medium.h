@@ -33,6 +33,8 @@
 
 #include "sim_limits.h"
 #define RADIO_MEDIUM_MAX_NODES SIM_MAX_NODES
+/* 64-bit words in one sender's row of the cut-link table. */
+#define RADIO_MEDIUM_LINK_WORDS ((RADIO_MEDIUM_MAX_NODES + 63) / 64)
 
 /* How many radios may live on one node. Firefly = 2 (cc2538_rfcore +
  * CC1200). Most platforms use 1. */
@@ -205,12 +207,12 @@ typedef struct {
      * receiver slot r.  NULL while no link is cut, which keeps the filters'
      * cost at one predicted-false branch; allocated on the first cut and
      * freed when the last is restored (radio_medium_destroy frees it too).
-     * A pointer rather than the 2 KB table itself: this struct is embedded
+     * A pointer rather than the table itself (128 KB at 1024 nodes): this struct is embedded
      * in sim_runtime_t, and growing it moved a hot field onto a worse
      * cache-set alignment (+20-25 % wall time on nRF54L15 workloads on
      * Apple Silicon, output identical).  Appended, so plugin field offsets
      * are unchanged. */
-    uint64_t          (*link_blocked)[2];
+    uint64_t          (*link_blocked)[RADIO_MEDIUM_LINK_WORDS];
 } radio_medium_t;
 
 /* Pluggable medium policy (Phase 11 §3.24).  A medium overrides only the

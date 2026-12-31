@@ -571,8 +571,12 @@ void radio_medium_set_link_blocked(radio_medium_t *rm, int sender, int receiver,
     else         rm->link_blocked[sender][receiver / 64] &= ~bit;
     bool any = false;
     for (int i = 0; i < RADIO_MEDIUM_MAX_NODES && !any; i++)
-        any = rm->link_blocked[i][0] || rm->link_blocked[i][1];
-    if (!any) radio_medium_destroy(rm);          /* back to the one-branch fast path */
+        for (int w = 0; w < RADIO_MEDIUM_LINK_WORDS && !any; w++)
+            any = rm->link_blocked[i][w] != 0;
+    if (!any) {                                  /* back to the one-branch fast path */
+        free(rm->link_blocked);
+        rm->link_blocked = NULL;
+    }
 }
 
 bool radio_medium_link_blocked(const radio_medium_t *rm, int sender, int receiver) {
