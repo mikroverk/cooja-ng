@@ -121,6 +121,7 @@ typedef struct sim_observer_event {
             int len;
             int channel;
             int8_t rssi;
+            int64_t start_ns;   /* TX_END of a recorded frame: when it began */
         } radio;
         struct {
             bool is_tx;             /* true = sender side, false = receiver side */
@@ -147,6 +148,8 @@ typedef struct sim_observer_event {
             int psdu_len, air_bytes;
             bool is_ack;
         } airtime;
+        struct { int node_id; } mote;   /* SIM_OBS_MOTE_ADDED / _REMOVED: the
+                                         * Cooja node id of the slot */
     } u;
 } sim_observer_event_t;
 

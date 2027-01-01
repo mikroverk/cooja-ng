@@ -8,6 +8,7 @@
  * from the file-scope `active_test` onto the service struct.
  */
 #include "json_test_service.h"
+#include "json_export_service.h"
 #include "sim_runtime.h"
 
 #include <stdio.h>
@@ -21,6 +22,15 @@ void json_test_service_start(json_test_service_t *svc,
     memset(svc, 0, sizeof(*svc));
     svc->config = cfg;
     svc->active = (cfg != NULL);
+    svc->fail_on_hit = -1;
+    for (int i = 0; i < MAX_TEST_STEPS; i++) svc->step_seq[i] = -1;
+    for (int i = 0; i < MAX_TEST_VALIDATORS; i++) svc->validator_seq[i] = -1;
+}
+
+/* seq of the event being delivered (the exporter, attached first, has just
+ * written it), or -1 without a run directory. */
+static int64_t evidence_seq(const json_test_service_t *t) {
+    return t->evidence ? json_export_last_seq(t->evidence) : -1;
 }
 
 /* Step/validator/fail_on checker — verbatim from sim_test_check_line. */
@@ -33,6 +43,9 @@ static void json_test_check_line(json_test_service_t *t, int node_id,
     for (int i = 0; i < t->config->fail_on_count; i++) {
         if (strstr(line, t->config->fail_on[i])) {
             t->finished = -1;
+            t->fail_on_hit = i;
+            t->fail_on_t = sim_ns;
+            t->fail_on_seq = evidence_seq(t);
             snprintf(t->fail_reason, sizeof(t->fail_reason),
                      "fail_on pattern \"%s\" matched at node %d, %lld ms: %s",
                      t->config->fail_on[i], node_id,
@@ -46,8 +59,11 @@ static void json_test_check_line(json_test_service_t *t, int node_id,
         const sim_test_validator_t *v = &t->config->validators[i];
         if (v->node >= 0 && v->node != node_id)
             continue;
-        if (strstr(line, v->pattern))
-            t->validator_counts[i]++;
+        if (strstr(line, v->pattern) &&
+            ++t->validator_counts[i] == v->min_count) {
+            t->validator_t[i] = sim_ns;
+            t->validator_seq[i] = evidence_seq(t);
+        }
     }
 
     /* If no steps, nothing more to check (fail_on-only / timeout_is_success) */
@@ -70,6 +86,8 @@ static void json_test_check_line(json_test_service_t *t, int node_id,
                t->current_step, step->pattern,
                t->match_count, step->count, node_id,
                (long long)(sim_ns / JT_MS_TO_NS));
+        t->step_t[t->current_step] = sim_ns;
+        t->step_seq[t->current_step] = evidence_seq(t);
         t->current_step++;
         t->match_count = 0;
         t->step_start_ns = sim_ns;

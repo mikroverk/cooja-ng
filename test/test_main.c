@@ -68,6 +68,7 @@ extern int run_arm_firmware_tests(int verbose);
 
 /* Mixed-platform test (handles MSP430, ARM, and native nodes) */
 extern int run_mixed_multinode_test(int argc, char **argv);
+extern int csim_print_capabilities(FILE *out);
 
 /* A simulation run reports *what* failed through its exit code (0 pass,
  * 1 assertion, 2 invalid request/config, 6 wall timeout, 7 cancelled —
@@ -477,6 +478,11 @@ int main(int argc, char **argv) {
         failures += run_sim(argc - 2, argv + 2);
     }
 
+    /* What this build can run, observe and check (docs/design/agent-plan.md).
+     * JSON is the only format; --json is accepted for symmetry with tools
+     * that have a human one. */
+    if (strcmp(mode, "capabilities") == 0)
+        return csim_print_capabilities(stdout);
     if (strcmp(mode, "config-convert") == 0)
         return run_config_convert(argc - 2, argv + 2);
     if (strcmp(mode, "config-roundtrip") == 0)
