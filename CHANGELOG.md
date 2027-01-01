@@ -112,6 +112,11 @@ then, 0.x minor releases may adjust the CLI, config, and plugin ABI.
   inside the CTL0 write, before TI's Power driver waited for it; the
   switch was never committed and the second RF core power-up hung. TSCH
   stopped after its first beacon.
+- CC13x2 IEEE mode: CMD_IEEE_CCA_REQ no longer reports ccaCorr busy
+  while a frame is being received (ccaSync reports it). All three busy
+  is what Contiki-NG's `receiving_packet()` takes for an ACK being sent,
+  so TSCH never saw a frame arrive and cut off every frame longer than
+  its receive window; RPL over TSCH never formed.
 - ARM NVIC: a write to STIR (`0xE000EF00`, the software trigger interrupt
   register of ARMv7-M and ARMv8-M Mainline) now pends the interrupt it
   names, as setting its ISPR bit does. The register was ignored, so an
