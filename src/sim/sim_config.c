@@ -731,6 +731,55 @@ static int parse_test(cJSON *test, sim_normalized_config_t *cfg) {
         cfg->test.validator_count = vi;
     }
 
+    /* Parse metrics array (agent-sim M4 log-convention metrics) */
+    cJSON *metrics = cJSON_GetObjectItemCaseSensitive(test, "metrics");
+    if (cJSON_IsArray(metrics)) {
+        int mi = 0;
+        cJSON *m_item;
+        cJSON_ArrayForEach(m_item, metrics) {
+            if (mi >= MAX_TEST_METRICS) {
+                fprintf(stderr, "sim_config: too many metrics (max %d)\n", MAX_TEST_METRICS);
+                break;
+            }
+            sim_test_metric_t *m = &cfg->test.metrics[mi];
+            memset(m, 0, sizeof(*m));
+            m->node = -1;
+            m->send_node = -1;
+            cJSON *f;
+            f = cJSON_GetObjectItemCaseSensitive(m_item, "name");
+            if (cJSON_IsString(f) && f->valuestring) snprintf(m->name, sizeof(m->name), "%s", f->valuestring);
+            f = cJSON_GetObjectItemCaseSensitive(m_item, "kind");
+            if (cJSON_IsString(f) && f->valuestring) snprintf(m->kind, sizeof(m->kind), "%s", f->valuestring);
+            f = cJSON_GetObjectItemCaseSensitive(m_item, "pattern");
+            if (cJSON_IsString(f) && f->valuestring) snprintf(m->pattern, sizeof(m->pattern), "%s", f->valuestring);
+            f = cJSON_GetObjectItemCaseSensitive(m_item, "node");
+            if (cJSON_IsNumber(f)) m->node = f->valueint;
+            f = cJSON_GetObjectItemCaseSensitive(m_item, "identity");
+            if (cJSON_IsString(f) && f->valuestring) snprintf(m->identity, sizeof(m->identity), "%s", f->valuestring);
+            cJSON *send = cJSON_GetObjectItemCaseSensitive(m_item, "send");
+            if (cJSON_IsObject(send)) {
+                f = cJSON_GetObjectItemCaseSensitive(send, "pattern");
+                if (cJSON_IsString(f) && f->valuestring) snprintf(m->send_pattern, sizeof(m->send_pattern), "%s", f->valuestring);
+                f = cJSON_GetObjectItemCaseSensitive(send, "node");
+                if (cJSON_IsNumber(f)) m->send_node = f->valueint;
+            }
+            if (!m->name[0] || !m->kind[0] || !m->pattern[0]) {
+                fprintf(stderr, "sim_config: metric %d needs name, kind and pattern\n", mi);
+                continue;
+            }
+            if (strcmp(m->kind, "sequence") != 0 && strcmp(m->kind, "latency") != 0) {
+                fprintf(stderr, "sim_config: metric '%s': unknown kind '%s' (sequence|latency)\n", m->name, m->kind);
+                continue;
+            }
+            if (strcmp(m->kind, "latency") == 0 && !m->send_pattern[0]) {
+                fprintf(stderr, "sim_config: metric '%s': latency needs send.pattern\n", m->name);
+                continue;
+            }
+            mi++;
+        }
+        cfg->test.metric_count = mi;
+    }
+
     /* Parse actions array */
     cJSON *actions = cJSON_GetObjectItemCaseSensitive(test, "actions");
     if (cJSON_IsArray(actions)) {
@@ -1188,6 +1237,8 @@ void sim_config_print(const sim_normalized_config_t *cfg) {
         if (cfg->test.timeout_is_success)
             printf("  timeout_is_success: true\n");
         if (cfg->test.validator_count > 0) {
+            if (cfg->test.metric_count)
+                printf("  metrics: %d\n", cfg->test.metric_count);
             printf("  validators: %d\n", cfg->test.validator_count);
             for (int i = 0; i < cfg->test.validator_count; i++) {
                 const sim_test_validator_t *v = &cfg->test.validators[i];

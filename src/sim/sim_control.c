@@ -22,6 +22,7 @@ void sim_control_init(sim_control_t *c, sim_runtime_t *sim,
     if (ops) c->ops = *ops;
     c->pause_at_ns = INT64_MAX;
     c->horizon_ns = INT64_MAX;
+    c->unstarted_add_idx = -1;
 }
 
 /* --- node lookup ------------------------------------------------------- */
@@ -54,27 +55,37 @@ bool sim_control_node_active(const sim_control_t *c, int idx) {
 
 /* --- mutations --------------------------------------------------------- */
 
+/* Report a mutation to the action recorder, if one is installed. */
+static void note_action(sim_control_t *c, const sim_control_action_t *a) {
+    if (c->on_action) c->on_action(c->on_action_user, a);
+}
+
 int sim_control_move(sim_control_t *c, int node_id, double x, double y) {
     int idx = sim_control_index_of_id(c, node_id);
-    if (idx < 0 || !c->ops.set_position) return -1;
-    c->ops.set_position(c->ops.user, idx, x, y);
-    return 0;
+    int rc = (idx < 0 || !c->ops.set_position) ? -1 : 0;
+    if (rc == 0) c->ops.set_position(c->ops.user, idx, x, y);
+    note_action(c, &(sim_control_action_t){ .name = "move", .node_id = node_id,
+                                            .applied = rc == 0, .x = x, .y = y });
+    return rc;
 }
 
 int sim_control_remove(sim_control_t *c, int node_id) {
     int idx = sim_control_index_of_id(c, node_id);
-    if (idx < 0 || !c->ops.remove) return -1;
-    c->ops.remove(c->ops.user, idx);
-    c->pending[idx].len = 0;
-    return 0;
+    int rc = (idx < 0 || !c->ops.remove) ? -1 : 0;
+    if (rc == 0) {
+        c->ops.remove(c->ops.user, idx);
+        c->pending[idx].len = 0;
+    }
+    note_action(c, &(sim_control_action_t){ .name = "remove", .node_id = node_id,
+                                            .applied = rc == 0 });
+    return rc;
 }
 
 static void wake_slot(sim_control_t *c, int idx, int64_t at_ns) {
     sim_schedule_mote_wakeup_if_earlier(c->sim, idx, at_ns);
 }
 
-int sim_control_reboot(sim_control_t *c, int node_id, unsigned flags) {
-    int idx = sim_control_index_of_id(c, node_id);
+static int reboot_slot(sim_control_t *c, int idx, unsigned flags) {
     if (idx < 0 || !c->ops.reboot || !c->ops.start) return -1;
     c->pending[idx].len = 0;
     if (c->ops.reboot(c->ops.user, idx) != 0) return -1;
@@ -84,7 +95,22 @@ int sim_control_reboot(sim_control_t *c, int node_id, unsigned flags) {
     return 0;
 }
 
-int sim_control_add(sim_control_t *c, const char *fw_or_type,
+int sim_control_reboot(sim_control_t *c, int node_id, unsigned flags) {
+    int idx = sim_control_index_of_id(c, node_id);
+    int rc = reboot_slot(c, idx, flags);
+    /* The scenario vocabulary calls a reboot `add` (re-add a node at the
+     * current time).  The reboot that starts a slot sim_control_add just
+     * created is part of that add. */
+    if (idx >= 0 && idx == c->unstarted_add_idx)
+        c->unstarted_add_idx = -1;
+    else
+        note_action(c, &(sim_control_action_t){ .name = "add",
+                                                .node_id = node_id,
+                                                .applied = rc == 0 });
+    return rc;
+}
+
+static int add_slot(sim_control_t *c, const char *fw_or_type,
                     const char *secure_fw, int node_id,
                     double x, double y, unsigned flags) {
     if (!c || !fw_or_type) return -1;
@@ -111,6 +137,18 @@ int sim_control_add_typed(sim_control_t *c, const char *type_name,
         if (flags & SIM_CONTROL_WAKE)
             wake_slot(c, idx, sim_runtime_now_ns(c->sim));
     }
+    return idx;
+}
+
+int sim_control_add(sim_control_t *c, const char *fw_or_type,
+                    const char *secure_fw, int node_id,
+                    double x, double y, unsigned flags) {
+    int idx = add_slot(c, fw_or_type, secure_fw, node_id, x, y, flags);
+    if (!c) return idx;
+    c->unstarted_add_idx = (idx >= 0 && !(flags & SIM_CONTROL_START)) ? idx : -1;
+    note_action(c, &(sim_control_action_t){ .name = "add", .node_id = node_id,
+                                            .applied = idx >= 0, .x = x, .y = y,
+                                            .firmware = fw_or_type });
     return idx;
 }
 
@@ -141,8 +179,11 @@ static int send_to_slot(sim_control_t *c, int idx, const uint8_t *buf,
 int sim_control_send(sim_control_t *c, int node_id, const uint8_t *buf,
                      int len, unsigned flags) {
     int idx = sim_control_index_of_id(c, node_id);
-    if (idx < 0) return -1;
-    return send_to_slot(c, idx, buf, len, flags);
+    int rc = idx < 0 ? -1 : send_to_slot(c, idx, buf, len, flags);
+    note_action(c, &(sim_control_action_t){ .name = "send", .node_id = node_id,
+                                            .applied = rc >= 0, .data = buf,
+                                            .len = len });
+    return rc;
 }
 
 void sim_control_send_all(sim_control_t *c, const uint8_t *buf, int len,
@@ -152,6 +193,9 @@ void sim_control_send_all(sim_control_t *c, const uint8_t *buf, int len,
         if (!sim_control_node_active(c, i)) continue;  /* not started / removed */
         send_to_slot(c, i, buf, len, flags);
     }
+    note_action(c, &(sim_control_action_t){ .name = "send_all", .node_id = -1,
+                                            .applied = true, .data = buf,
+                                            .len = len });
 }
 
 void sim_control_send_flush_pending(sim_control_t *c) {

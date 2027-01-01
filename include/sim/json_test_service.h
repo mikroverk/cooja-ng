@@ -39,6 +39,14 @@ typedef struct json_test_service {
     char    fail_reason[512];
     int     validator_counts[MAX_TEST_VALIDATORS];
     bool    active;         /* false = no JSON test this run               */
+    /* Evidence for a run directory's result.json: when and at which event
+     * (events.ndjson seq) each condition was decided.  seq < 0 = not decided
+     * by an event.  `evidence` NULL = no exporter; times are still kept. */
+    const struct json_export_service *evidence;
+    int64_t step_t[MAX_TEST_STEPS], step_seq[MAX_TEST_STEPS];
+    int64_t validator_t[MAX_TEST_VALIDATORS], validator_seq[MAX_TEST_VALIDATORS];
+    int     fail_on_hit;    /* index of the fail_on pattern that hit, -1 = none */
+    int64_t fail_on_t, fail_on_seq;
 } json_test_service_t;
 
 /* Activate (cfg != NULL) or leave inactive (cfg == NULL); zeroes the

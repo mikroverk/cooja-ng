@@ -68,6 +68,7 @@ extern int run_arm_firmware_tests(int verbose);
 
 /* Mixed-platform test (handles MSP430, ARM, and native nodes) */
 extern int run_mixed_multinode_test(int argc, char **argv);
+extern int csim_print_capabilities(FILE *out);
 
 /* A simulation run reports *what* failed through its exit code (0 pass,
  * 1 assertion, 2 invalid request/config, 6 wall timeout, 7 cancelled —
@@ -151,6 +152,7 @@ static void usage(FILE *f, const char *prog) {
     fprintf(f, "(for running simulations, cngsim is the friendlier command: cngsim help)\n\n");
     fprintf(f, "Simulate:     test <config.yaml|json | firmware...> [options]   (mixed-multinode: the same)\n");
     fprintf(f, "              -t MS  -n N  -d MS  --seed N  -v  -q  --save-config OUT.yaml  --board NAME|FILE=NAME\n");
+    fprintf(f, "              --run-dir DIR [--overwrite] [--cpu-events] [--seeds 1,2,3|1-5]   agent evidence (docs/design/agent-plan.md)\n");
     fprintf(f, "              --ui [PORT]  --ui-bind ADDR  --ui-edit  --ui-record FILE  --paused  --speed N|max|realtime\n");
     fprintf(f, "              --shell  --script FILE  --wall-timeout DUR  --gdb [NODE:]PORT  --gdb-wait\n");
     fprintf(f, "              --pcap FILE  --plugin LIB.so  --renode [ADDR:MAIN:ASYNC]  --renode-freq HZ\n");
@@ -168,7 +170,14 @@ static void usage(FILE *f, const char *prog) {
     fprintf(f, "Exit codes:   0 pass, 1 assertion, 2 invalid request, 6 wall timeout, 7 cancelled\n");
 }
 
+/* How this process was started, for a mode that re-runs itself (--seeds): the
+ * program and the mode word; the runner's own argv begins after the mode
+ * (defined in test_mixed_multinode.c, set here). */
+extern const char *csim_program_path;
+extern const char *csim_program_mode;
+
 int main(int argc, char **argv) {
+    if (argc > 0 && argv[0] && argv[0][0]) csim_program_path = argv[0];
     int verbose = 0;
 
     /* --version / -V: print version and exit (before anything else). */
@@ -202,6 +211,7 @@ int main(int argc, char **argv) {
     }
 
     const char *mode = argv[1];
+    csim_program_mode = mode;
     int failures = 0;
 
     if (strcmp(mode, "correctness") == 0 || strcmp(mode, "all") == 0) {
@@ -477,6 +487,11 @@ int main(int argc, char **argv) {
         failures += run_sim(argc - 2, argv + 2);
     }
 
+    /* What this build can run, observe and check (docs/design/agent-plan.md).
+     * JSON is the only format; --json is accepted for symmetry with tools
+     * that have a human one. */
+    if (strcmp(mode, "capabilities") == 0)
+        return csim_print_capabilities(stdout);
     if (strcmp(mode, "config-convert") == 0)
         return run_config_convert(argc - 2, argv + 2);
     if (strcmp(mode, "config-roundtrip") == 0)
