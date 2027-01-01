@@ -33,7 +33,7 @@ void tl_radio_event(timeline_t *tl, int node_id, int64_t time_ns,
                     tl_event_type_t type) {
     tl_event_t ev = {
         .time_ns = time_ns,
-        .node_id = (uint8_t)node_id,
+        .node_id = (uint16_t)node_id,
         .type = (uint8_t)type,
         .value = 0,
         .extra_len = 0,
@@ -45,7 +45,7 @@ void tl_led_event(timeline_t *tl, int node_id, int64_t time_ns,
                   int led_num, int on) {
     tl_event_t ev = {
         .time_ns = time_ns,
-        .node_id = (uint8_t)node_id,
+        .node_id = (uint16_t)node_id,
         .type = (uint8_t)(on ? TL_LED_ON : TL_LED_OFF),
         .value = (uint8_t)led_num,
         .extra_len = 0,
@@ -63,7 +63,7 @@ void tl_frame_event_bytes(timeline_t *tl, int node_id, int64_t time_ns,
                           const uint8_t *bytes, int len) {
     tl_event_t ev = {
         .time_ns = time_ns,
-        .node_id = (uint8_t)node_id,
+        .node_id = (uint16_t)node_id,
         .type = TL_RF_FRAME,
         .value = (uint8_t)(is_tx ? 1 : 0),
     };
@@ -98,7 +98,7 @@ void tl_log_event(timeline_t *tl, int node_id, int64_t time_ns,
                   const char *line) {
     tl_event_t ev = {
         .time_ns = time_ns,
-        .node_id = (uint8_t)node_id,
+        .node_id = (uint16_t)node_id,
         .type = TL_LOG,
         .value = 0,
     };

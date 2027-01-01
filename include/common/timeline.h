@@ -25,7 +25,7 @@ typedef enum {
 /* Single timeline event */
 typedef struct {
     int64_t  time_ns;     /* Simulation time in nanoseconds */
-    uint8_t  node_id;     /* Node index */
+    uint16_t node_id;     /* Node index (< SIM_MAX_NODES; was uint8_t, which wrapped at 256) */
     uint8_t  type;        /* tl_event_type_t */
     uint8_t  value;       /* LED number, radio state, etc. */
     uint8_t  extra_len;   /* Length of extra data (packet summary, log line) */

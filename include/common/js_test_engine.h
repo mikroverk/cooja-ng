@@ -59,9 +59,9 @@ typedef struct {
     int64_t timeout_us;     /* 0 = no timeout */
 
     /* Node list */
-    int node_ids[128];
+    int node_ids[MAX_SIM_NODES];
     int node_count;
-    bool node_removed[128];  /* true if removeMote was called for this node */
+    bool node_removed[MAX_SIM_NODES];  /* true if removeMote was called for this node */
 
     /* Tracks whether JS thread is waiting in YIELD */
     bool js_waiting;

@@ -63,6 +63,7 @@ extern int run_config_convert(int argc, char **argv);
 extern int run_config_roundtrip(int argc, char **argv);
 extern int run_config_reject(int argc, char **argv);
 extern int run_config_depth(int argc, char **argv);
+extern int run_config_node_limit(int argc, char **argv);
 extern int run_arm_firmware_tests(int verbose);
 
 /* Mixed-platform test (handles MSP430, ARM, and native nodes) */
@@ -130,7 +131,7 @@ static const char *const modes[] = {
     "all", "arm-bench", "arm-correctness", "arm-decode", "arm-firmware",
     "arm-idle", "arm-jit", "arm-multinode", "bench", "cbor-json", "cc1200-mock-host",
     "cc2538-rfcore", "nrf52840-radio",
-    "config-convert", "config-depth", "config-reject", "config-roundtrip",
+    "config-convert", "config-depth", "config-node-limit", "config-reject", "config-roundtrip",
     "correctness", "enc28j60-mock-host", "energest", "event-queue", "firmware", "fwvar",
     "mixed-multinode", "mock-host", "multinode", "mx25r6435f-mock-host",
     "nrf52840-dk-multinode", "nrf52840-dongle-multinode",
@@ -162,7 +163,7 @@ static void usage(FILE *f, const char *prog) {
     fprintf(f, "Chips:        cc1200-mock-host, cc2538-rfcore, nrf52840-radio, mx25r6435f-mock-host, enc28j60-mock-host, nrf54l15-spim, mock-host\n");
     fprintf(f, "Kernel:       radio-medium, radio-bus, event-queue, timeline, cbor-json, renode-cosim, shell, fwvar, energest\n");
     fprintf(f, "Config:       config-convert <in> <out.yaml> | config-roundtrip <config...> |\n");
-    fprintf(f, "              config-reject <config...> | config-depth\n");
+    fprintf(f, "              config-reject <config...> | config-depth | config-node-limit\n");
     fprintf(f, "Combined:     all\n");
     fprintf(f, "Exit codes:   0 pass, 1 assertion, 2 invalid request, 6 wall timeout, 7 cancelled\n");
 }
@@ -484,6 +485,8 @@ int main(int argc, char **argv) {
         return run_config_reject(argc - 2, argv + 2) ? 1 : 0;
     if (strcmp(mode, "config-depth") == 0)
         return run_config_depth(argc - 2, argv + 2) ? 1 : 0;
+    if (strcmp(mode, "config-node-limit") == 0)
+        return run_config_node_limit(argc - 2, argv + 2) ? 1 : 0;
 
     /* Timeline unit tests */
     if (strcmp(mode, "mock-host") == 0 || strcmp(mode, "all") == 0) {

@@ -816,7 +816,7 @@ int js_test_init(js_test_engine_t *e, const char *script,
                  const int *node_ids, int node_count) {
     memset(e, 0, sizeof(*e));
 
-    e->node_count = node_count > 128 ? 128 : node_count;
+    e->node_count = node_count > MAX_SIM_NODES ? MAX_SIM_NODES : node_count;
     for (int i = 0; i < e->node_count; i++)
         e->node_ids[i] = node_ids[i];
 

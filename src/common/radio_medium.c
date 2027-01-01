@@ -267,6 +267,16 @@ const sim_medium_ops_t csim_none_ops = {
 
 void radio_medium_init(radio_medium_t *rm, int node_count) {
     memset(rm, 0, sizeof(*rm));
+    /* Per-pair tables: full capacity, zeroed by calloc (see the header). */
+    rm->rx_decisions = calloc(RADIO_MEDIUM_MAX_NODES, sizeof(*rm->rx_decisions));
+    rm->neighbors = calloc(RADIO_MEDIUM_MAX_NODES, sizeof(*rm->neighbors));
+    rm->interference_neighbors = calloc(RADIO_MEDIUM_MAX_NODES,
+                                        sizeof(*rm->interference_neighbors));
+    if (!rm->rx_decisions || !rm->neighbors || !rm->interference_neighbors) {
+        fprintf(stderr, "radio_medium: out of memory for %d-node tables\n",
+                RADIO_MEDIUM_MAX_NODES);
+        abort();
+    }
     rm->type = RADIO_MEDIUM_NONE;
     rm->ops = &csim_none_ops;
     /* Every per-node array (incl. rx_decisions[MAX][MAX]) is fixed-size;
@@ -539,6 +549,12 @@ static bool radio_pair_match(radio_medium_t *rm,
 void radio_medium_destroy(radio_medium_t *rm) {
     free(rm->link_blocked);
     rm->link_blocked = NULL;
+    free(rm->rx_decisions);
+    rm->rx_decisions = NULL;
+    free(rm->neighbors);
+    rm->neighbors = NULL;
+    free(rm->interference_neighbors);
+    rm->interference_neighbors = NULL;
 }
 
 void radio_medium_set_link_blocked(radio_medium_t *rm, int sender, int receiver,
@@ -555,8 +571,12 @@ void radio_medium_set_link_blocked(radio_medium_t *rm, int sender, int receiver,
     else         rm->link_blocked[sender][receiver / 64] &= ~bit;
     bool any = false;
     for (int i = 0; i < RADIO_MEDIUM_MAX_NODES && !any; i++)
-        any = rm->link_blocked[i][0] || rm->link_blocked[i][1];
-    if (!any) radio_medium_destroy(rm);          /* back to the one-branch fast path */
+        for (int w = 0; w < RADIO_MEDIUM_LINK_WORDS && !any; w++)
+            any = rm->link_blocked[i][w] != 0;
+    if (!any) {                                  /* back to the one-branch fast path */
+        free(rm->link_blocked);
+        rm->link_blocked = NULL;
+    }
 }
 
 bool radio_medium_link_blocked(const radio_medium_t *rm, int sender, int receiver) {

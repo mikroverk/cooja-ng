@@ -254,7 +254,7 @@ generator, seeded from `seed` and the entry's position in the list, so a
 file always loads to the same positions and the layout never touches the
 simulation's own randomness.  `--save-config` and the browser's Save write
 the placed nodes out one by one.  `count` without `layout`, a layout
-without its parameters, an unknown layout, or more than 128 nodes in all
+without its parameters, an unknown layout, or more than 1024 nodes in all
 is a load error.
 
 #### Which board a node is

@@ -28,7 +28,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define MAX_SIM_NODES 128
+#include "sim_limits.h"
+#define MAX_SIM_NODES SIM_MAX_NODES
 #define MAX_TEST_STEPS 32
 #define MAX_FAIL_PATTERNS 8
 #define MAX_TEST_ACTIONS 64

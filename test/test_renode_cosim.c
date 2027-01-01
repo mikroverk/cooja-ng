@@ -585,7 +585,7 @@ static void mock_teardown(mock_t *k) {
 
 static void test_service_handshake_ticks(int verbose) {
     if (verbose) printf("  -- service: handshake + tick clock --\n");
-    mock_t k;
+    static mock_t k;  /* holds a sim_runtime_t: too big for the stack; mock_setup clears it */
     mock_setup(&k);
 
     ASSERT(renode_cosim_active(&k.svc), "attached after the handshake");
@@ -617,7 +617,7 @@ static void test_service_handshake_ticks(int verbose) {
 
 static void test_service_tick_arithmetic(int verbose) {
     if (verbose) printf("  -- service: drift-free tick arithmetic --\n");
-    mock_t k;
+    static mock_t k;  /* holds a sim_runtime_t: too big for the stack; mock_setup clears it */
     mock_setup(&k);
     /* 3 Hz does not divide a second, so an implementation that accumulated
      * per-tick nanoseconds would drift.  After three ticks the horizon must
@@ -646,7 +646,7 @@ static void test_service_tick_arithmetic(int verbose) {
  * stalls or leaps; a large one that fits must still be honoured exactly. */
 static void test_service_tick_range(int verbose) {
     if (verbose) printf("  -- service: tick count out of range --\n");
-    mock_t k;
+    static mock_t k;  /* holds a sim_runtime_t: too big for the stack; mock_setup clears it */
     mock_setup(&k);
     renode_msg_t r;
     master_recv(k.master_main, &r);
@@ -674,7 +674,7 @@ static void test_service_tick_range(int verbose) {
 
 static void test_service_bus(int verbose) {
     if (verbose) printf("  -- service: bus reads and writes --\n");
-    mock_t k;
+    static mock_t k;  /* holds a sim_runtime_t: too big for the stack; mock_setup clears it */
     mock_setup(&k);
     renode_msg_t r;
     master_recv(k.master_main, &r);   /* handshake echo */
@@ -712,7 +712,7 @@ static void test_service_bus(int verbose) {
 
 static void test_service_async_plane(int verbose) {
     if (verbose) printf("  -- service: interrupts + log forwarding --\n");
-    mock_t k;
+    static mock_t k;  /* holds a sim_runtime_t: too big for the stack; mock_setup clears it */
     mock_setup(&k);
     renode_msg_t r;
     master_recv(k.master_main, &r);   /* handshake echo */
@@ -781,7 +781,7 @@ static void test_service_async_plane(int verbose) {
 
 static void test_service_disconnect(int verbose) {
     if (verbose) printf("  -- service: disconnect and peer loss --\n");
-    mock_t k;
+    static mock_t k;  /* holds a sim_runtime_t: too big for the stack; mock_setup clears it */
     mock_setup(&k);
     renode_msg_t r;
     master_recv(k.master_main, &r);
@@ -813,7 +813,7 @@ static void test_service_disconnect(int verbose) {
  * which is why the assertion below is simply that we are still running. */
 static void test_service_async_peer_loss(int verbose) {
     if (verbose) printf("  -- service: async peer lost while a reply is owed --\n");
-    mock_t k;
+    static mock_t k;  /* holds a sim_runtime_t: too big for the stack; mock_setup clears it */
     mock_setup(&k);
     renode_msg_t r;
     master_recv(k.master_main, &r);                 /* handshake echo */
@@ -842,7 +842,7 @@ static void test_service_async_peer_loss(int verbose) {
 
 static void test_service_reset_and_unsupported(int verbose) {
     if (verbose) printf("  -- service: reset + unsupported actions --\n");
-    mock_t k;
+    static mock_t k;  /* holds a sim_runtime_t: too big for the stack; mock_setup clears it */
     mock_setup(&k);
     renode_msg_t r;
     master_recv(k.master_main, &r);
